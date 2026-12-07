@@ -1264,8 +1264,14 @@ mod tests {
         assert_eq!(host.devices[0].id.0, "cpu-0");
         assert!(host.driver.is_none());
         match accelerator(Some("rocm")) {
-            Err(why) => assert!(why.contains("nvml or none"), "{why}"),
+            Err(why) => assert!(why.contains("nvml, amdgpu or none"), "{why}"),
             Ok(_) => panic!("an unknown value was accepted"),
+        }
+        if !std::path::Path::new("/opt/rocm/.info/version").exists() {
+            match accelerator(Some("amdgpu")) {
+                Err(why) => assert!(why.contains("or BEST_PEER_GPU=none"), "{why}"),
+                Ok(_) => panic!("a host without ROCm was accepted"),
+            }
         }
     }
     use serde_json::{json, Value};

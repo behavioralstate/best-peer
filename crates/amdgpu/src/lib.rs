@@ -1,5 +1,6 @@
 //! The [`Gpu`] adapter for AMD cards, through what the amdgpu kernel driver publishes in sysfs: every card it drives
-//! is a `card<N>` under `/sys/class/drm`, with its memory, utilisation and, under its hwmon, its temperature and power.
+//! is a `card<N>` under `/sys/class/drm`, with its memory, utilisation and, under its hwmon, its temperature, power
+//! and, where the driver counts it, its energy.
 //! Nothing is loaded: a host without a card driven by amdgpu, or without ROCm installed, is told so and the peer
 //! refuses to start, since a GPU host that cannot see its cards is misconfigured, not accelerator-less
 //! (`BEST_PEER_GPU=none` says the latter). A card's id is `AMD-` and its PCI address, stable across restarts and what
@@ -150,7 +151,7 @@ impl Gpu for AmdGpu {
                 utilisation_pct: read(&device.join("gpu_busy_percent"))
                     .and_then(|v| v.parse::<u32>().ok())
                     .map(|p| p.min(100) as u8),
-                energy_j: None,
+                energy_j: reading("energy1_input").map(|uj| uj / 1_000_000.0),
                 slicing: Slicing::None,
                 availability: Availability::Free,
             });
@@ -302,6 +303,7 @@ mod tests {
                 ("subsystem_device", "0x0e3b"),
                 ("hwmon/hwmon3/temp1_input", "45000"),
                 ("hwmon/hwmon3/power1_average", "87000000"),
+                ("hwmon/hwmon3/energy1_input", "1500000000"),
             ],
         );
     }
@@ -362,6 +364,11 @@ mod tests {
             (Some(45.0), Some(87.0), Some(37))
         );
         assert_eq!(w.slicing, Slicing::None);
+        assert_eq!(
+            (w.energy_j, mi.energy_j),
+            (Some(1500.0), None),
+            "joules where the driver counts them"
+        );
 
         assert_eq!(host.fit(&Compute::Rocm("6.0".into()), 1 << 30).len(), 1);
         assert_eq!(host.fit(&Compute::Rocm("6.3".into()), 1).len(), 0);

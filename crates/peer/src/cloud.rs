@@ -276,8 +276,8 @@ pub struct Cloud {
 }
 
 /// `text` with the hardware it names put in the size's terms, for an order by size (behavioralstate/spec#64, decision
-/// 4): the device ids in `devices`, longest first, and any NVIDIA card or MIG instance id it quotes become "its
-/// device". What a member said is kept whole in the operator's log.
+/// 4): the device ids in `devices`, longest first, and any NVIDIA card, MIG instance or AMD card id it quotes become
+/// "its device". What a member said is kept whole in the operator's log.
 fn in_size_terms(text: &str, devices: &[&str]) -> String {
     let mut t = text.to_string();
     let mut named: Vec<&&str> = devices.iter().filter(|d| !d.is_empty()).collect();
@@ -287,10 +287,14 @@ fn in_size_terms(text: &str, devices: &[&str]) -> String {
     }
     let mut out = String::with_capacity(t.len());
     let mut rest = t.as_str();
-    while let Some(i) = [rest.find("GPU-"), rest.find("MIG-")].into_iter().flatten().min() {
+    while let Some(i) = [rest.find("GPU-"), rest.find("MIG-"), rest.find("AMD-")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
         let id = rest[i + 4..]
             .chars()
-            .take_while(|c| c.is_ascii_hexdigit() || *c == '-')
+            .take_while(|c| c.is_ascii_hexdigit() || *c == '-' || *c == ':' || *c == '.')
             .count();
         if id >= 8 {
             out.push_str(&rest[..i]);
@@ -3329,6 +3333,10 @@ mod tests {
                 &[]
             ),
             "its device and its device are busy"
+        );
+        assert_eq!(
+            in_size_terms("AMD-0000:c3:00.0 is busy", &["AMD-0000:03:00.0"]),
+            "its device is busy"
         );
         assert_eq!(
             in_size_terms("the image MIG-ok was not found", &[]),

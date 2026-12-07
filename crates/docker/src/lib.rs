@@ -2,7 +2,8 @@
 //! `best-peer`, so `running` and the event feed see the peer's containers and nothing else. A device is handed over
 //! by the NVIDIA container toolkit when its id is an NVML UUID: a whole card (`GPU-...`) or one MIG instance of a split
 //! card (`MIG-...`), which the toolkit hands over alone, with the driver's compute and utility capabilities and no
-//! other; other accelerators wait for their own adapter. A mount is a bind the engine refuses when its source is not there. A container is confined as its spec
+//! other. An AMD card (`AMD-` and its PCI address) is handed over as `/dev/kfd` and its own render node, with the
+//! groups that own them by number, never root's. A mount is a bind the engine refuses when its source is not there. A container is confined as its spec
 //! says, in the engine's own words: capabilities dropped, no new privileges, a read-only root with a private `/tmp`,
 //! ceilings on processes, on memory with swap counted in, on cores and on open files, no core dump, its network, and
 //! the box's user over any the image names, with `/tmp` as that user's home;
@@ -1897,7 +1898,11 @@ fn handed_over(devices: &[DeviceId], root: &Path) -> Result<Handover, RuntimeErr
     }
     let mut groups: Vec<String> = Vec::new();
     for node in &nodes {
-        let group = owner_group(node)?.to_string();
+        let gid = owner_group(node)?;
+        if gid == 0 {
+            continue;
+        }
+        let group = gid.to_string();
         if !groups.contains(&group) {
             groups.push(group);
         }
@@ -1959,7 +1964,8 @@ fn amd_nodes(slot: &str, root: &Path) -> Result<Vec<PathBuf>, RuntimeError> {
 }
 
 /// The group that owns a device node, by number, so the container's user is added to it whatever its image names
-/// its groups. Linux alone hands over device nodes.
+/// its groups; root's group is never added, so a node it owns is opened by its mode alone. Linux alone hands over
+/// device nodes.
 fn owner_group(node: &Path) -> Result<u32, RuntimeError> {
     #[cfg(unix)]
     {
@@ -3062,7 +3068,8 @@ mod tests {
         assert_eq!(paths, ["/dev/kfd", "/dev/dri/renderD128", "/dev/dri/renderD129"]);
         assert!(h.nodes.iter().all(|n| n.path_in_container == n.path_on_host));
         assert!(h.nodes.iter().all(|n| n.cgroup_permissions.as_deref() == Some("rw")));
-        assert_eq!(h.groups, vec![gid], "by number, once");
+        let expected: Vec<String> = if gid == "0" { vec![] } else { vec![gid] };
+        assert_eq!(h.groups, expected, "by number, once, and never root's");
         assert!(h.requests.is_empty(), "nothing asked of the NVIDIA toolkit");
     }
 
