@@ -342,7 +342,8 @@ settings, as environment variables:
   BEST_PEER_ENDPOINT   the base URL agents reach it at (default: the listen address)
   BEST_PEER_DATA       the folder for the credentials, the event log and the certificate (default ~/.best-peer)
   BEST_PEER_RUNTIME    docker (default), native (an Ollama already running here, no jobs or images) or fake (no engine)
-  BEST_PEER_GPU        nvml (default: the NVIDIA cards, through the driver) or none (the CPU alone)
+  BEST_PEER_GPU        nvml (default: the NVIDIA cards, through the driver), amdgpu (the AMD cards, with ROCm)
+                       or none (the CPU alone)
   BEST_PEER_DISK_HELPER  the socket of best-peer-disk, which makes jobs' disks for a peer that may not mount
                        (default: none; a peer run as root mounts them itself)
 
@@ -372,8 +373,9 @@ fn main() {
 
 /// The hardware the peer places workloads on, by `BEST_PEER_GPU`: `nvml` (the default) reads the NVIDIA cards
 /// through the driver's own library and refuses to start without it, since a GPU host that cannot see its cards is
-/// misconfigured; `none` says this host has no accelerator, and the CPU with the system memory is the one device.
-/// With cards, the host CPU is listed after them, so a CPU deploy is placed there too.
+/// misconfigured; `amdgpu` reads the AMD cards the amdgpu driver runs and refuses to start without one or without
+/// ROCm; `none` says this host has no accelerator, and the CPU with the system memory is the one device. With cards,
+/// the host CPU is listed after them, so a CPU deploy is placed there too.
 fn accelerator(kind: Option<&str>) -> Result<Arc<dyn Gpu>, String> {
     let host = best_peer_host::HostCpu::new();
     match kind {
@@ -391,8 +393,22 @@ fn accelerator(kind: Option<&str>) -> Result<Arc<dyn Gpu>, String> {
                 Box::new(host),
             ])))
         }
+        Some("amdgpu") => {
+            let cards = best_peer_amdgpu::AmdGpu::init().map_err(|e| match e {
+                best_peer_gpu::GpuError::NoDriver(_) => format!(
+                    "{e}; BEST_PEER_GPU=amdgpu needs a card the amdgpu driver runs and ROCm installed, or BEST_PEER_GPU=none to serve on the CPU alone"
+                ),
+                other => format!(
+                    "the AMD cards are here but could not be read: {other}; fix that, or BEST_PEER_GPU=none serves on the CPU alone"
+                ),
+            })?;
+            Ok(Arc::new(best_peer_gpu::Combined::new(vec![
+                Box::new(cards),
+                Box::new(host),
+            ])))
+        }
         Some("none") => Ok(Arc::new(host)),
-        Some(other) => Err(format!("BEST_PEER_GPU must be nvml or none, not {other:?}")),
+        Some(other) => Err(format!("BEST_PEER_GPU must be nvml, amdgpu or none, not {other:?}")),
     }
 }
 

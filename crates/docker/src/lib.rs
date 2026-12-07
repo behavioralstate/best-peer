@@ -30,11 +30,13 @@
 //! to the helper is unit-tested over a socket that stands in for it, and a disk's layout on a directory.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use best_peer_disk::kept_free;
+use best_peer_gpu::DeviceId;
 use best_peer_runtime::{
     Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
     RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
@@ -42,9 +44,9 @@ use best_peer_runtime::{
 use bollard::auth::DockerCredentials;
 use bollard::container::LogOutput;
 use bollard::models::{
-    ContainerCreateBody, ContainerTopResponse, CreateImageInfo, DeviceRequest, EndpointSettings, EventMessageTypeEnum,
-    HostConfig, HostConfigLogConfig, Mount, MountType, NetworkConnectRequest, NetworkCreateRequest, NetworkInspect,
-    PortBinding, ResourcesUlimits,
+    ContainerCreateBody, ContainerTopResponse, CreateImageInfo, DeviceMapping, DeviceRequest, EndpointSettings,
+    EventMessageTypeEnum, HostConfig, HostConfigLogConfig, Mount, MountType, NetworkConnectRequest,
+    NetworkCreateRequest, NetworkInspect, PortBinding, ResourcesUlimits,
 };
 use bollard::query_parameters::{
     CreateImageOptionsBuilder, EventsOptionsBuilder, ListContainersOptionsBuilder, LogsOptionsBuilder,
@@ -1517,11 +1519,7 @@ fn create_body(
     volumes: &[String],
     offered: &[String],
 ) -> Result<ContainerCreateBody, RuntimeError> {
-    let device_requests = spec
-        .devices
-        .iter()
-        .map(|d| handed_over(&d.0))
-        .collect::<Result<Vec<_>, _>>()?;
+    let handover = handed_over(&spec.devices, Path::new("/"))?;
     let port_bindings: HashMap<String, Option<Vec<PortBinding>>> = spec
         .ports
         .iter()
@@ -1553,7 +1551,9 @@ fn create_body(
             // Not removed by the engine on exit: the adapter reads its last lines first, then removes it.
             auto_remove: Some(false),
             port_bindings: Some(port_bindings),
-            device_requests: (!device_requests.is_empty()).then_some(device_requests),
+            device_requests: (!handover.requests.is_empty()).then_some(handover.requests),
+            devices: (!handover.nodes.is_empty()).then_some(handover.nodes),
+            group_add: (!handover.groups.is_empty()).then_some(handover.groups),
             // A bind as a mount, not a `-v` string: the engine refuses a source that is not there instead of
             // making an empty one, and reads the path as its own host's.
             mounts: (!spec.mounts.is_empty()).then(|| {
@@ -1610,7 +1610,7 @@ fn is_closed(network: &NetworkInspect) -> bool {
     network.internal == Some(true) && of(&network.options, INHIBIT_IPV4, "true") && of(&network.labels, LABEL, "1")
 }
 
-/// A container's environment: the spec's and, for one handed a device, the NVIDIA driver's compute and utility
+/// A container's environment: the spec's and, for one handed an NVIDIA device, the NVIDIA driver's compute and utility
 /// capabilities alone, in place of any the spec names, which the engine sets over the image's entry of that name: no
 /// video codec, display or graphics library of the host's driver is mounted in. A container run as a user of its box
 /// has `/tmp` as its home unless the spec names one, since that user's own home in the image is not there or not its
@@ -1620,7 +1620,7 @@ fn env_of(spec: &Spec) -> Vec<String> {
     if spec.confinement.user.is_some() && !spec.env.iter().any(|(k, _)| k == "HOME") {
         env.push("HOME=/tmp".into());
     }
-    if !spec.devices.is_empty() {
+    if spec.devices.iter().any(|d| !d.0.starts_with(AMD_PREFIX)) {
         env.retain(|e| !e.starts_with("NVIDIA_DRIVER_CAPABILITIES="));
         env.push("NVIDIA_DRIVER_CAPABILITIES=compute,utility".into());
     }
@@ -1865,12 +1865,64 @@ fn pids_of(top: &ContainerTopResponse) -> Vec<u32> {
         .collect()
 }
 
-/// What the NVIDIA container toolkit is asked for to hand device `id` to a container: a whole card by its `GPU-`
-/// UUID, or one MIG instance by its `MIG-` UUID. Any other id is not an NVIDIA device this adapter can hand over.
-fn handed_over(id: &str) -> Result<DeviceRequest, RuntimeError> {
+/// The prefix of an AMD card's id before its PCI address, as best-peer-amdgpu names it.
+const AMD_PREFIX: &str = "AMD-";
+
+/// How a container is handed its devices: NVIDIA's through the container toolkit, an AMD card as device nodes with
+/// the groups that own them, so a container run as a user of its box may open them.
+#[derive(Debug, Default, PartialEq)]
+struct Handover {
+    requests: Vec<DeviceRequest>,
+    nodes: Vec<DeviceMapping>,
+    groups: Vec<String>,
+}
+
+/// The handover of `devices` on the host whose root is `root`: an NVIDIA card by its `GPU-` UUID or a MIG instance by
+/// its `MIG-` UUID, as a request to the toolkit; an AMD card by its `AMD-` PCI address, as `/dev/kfd` and the card's
+/// own render node, never another card's. Any other id is not a device this adapter can hand over.
+fn handed_over(devices: &[DeviceId], root: &Path) -> Result<Handover, RuntimeError> {
+    let mut handover = Handover::default();
+    let mut nodes: Vec<PathBuf> = Vec::new();
+    for id in devices {
+        let id = id.0.as_str();
+        if let Some(slot) = id.strip_prefix(AMD_PREFIX) {
+            for node in amd_nodes(slot, root)? {
+                if !nodes.contains(&node) {
+                    nodes.push(node);
+                }
+            }
+        } else {
+            handover.requests.push(nvidia_request(id)?);
+        }
+    }
+    let mut groups: Vec<String> = Vec::new();
+    for node in &nodes {
+        let group = owner_group(node)?.to_string();
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    handover.groups = groups;
+    handover.nodes = nodes
+        .iter()
+        .map(|node| {
+            let path = Path::new("/").join(node.strip_prefix(root).unwrap_or(node));
+            let path = path.to_string_lossy().replace('\\', "/");
+            DeviceMapping {
+                path_on_host: Some(path.clone()),
+                path_in_container: Some(path),
+                cgroup_permissions: Some("rw".into()),
+            }
+        })
+        .collect();
+    Ok(handover)
+}
+
+/// What the NVIDIA container toolkit is asked for to hand device `id` to a container.
+fn nvidia_request(id: &str) -> Result<DeviceRequest, RuntimeError> {
     if !(id.starts_with("GPU-") || id.starts_with("MIG-")) {
         return Err(RuntimeError::DeviceUnavailable(format!(
-            "{id}: this adapter hands over NVIDIA cards (GPU-...) and MIG instances (MIG-...) only"
+            "{id}: this adapter hands over NVIDIA cards (GPU-...), MIG instances (MIG-...) and AMD cards (AMD-...) only"
         )));
     }
     Ok(DeviceRequest {
@@ -1879,6 +1931,50 @@ fn handed_over(id: &str) -> Result<DeviceRequest, RuntimeError> {
         capabilities: Some(vec![vec!["gpu".into()]]),
         ..Default::default()
     })
+}
+
+/// The device nodes of the AMD card at PCI address `slot` under `root`: the compute driver's `/dev/kfd`, which every
+/// AMD card shares, and the render node whose sysfs entry names that address.
+fn amd_nodes(slot: &str, root: &Path) -> Result<Vec<PathBuf>, RuntimeError> {
+    let unavailable = |why: &str| RuntimeError::DeviceUnavailable(format!("{AMD_PREFIX}{slot}: {why}"));
+    let drm = root.join("sys/class/drm");
+    let render = std::fs::read_dir(&drm)
+        .map_err(|_| unavailable("this host has no DRM devices to hand over"))?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.strip_prefix("renderD").is_some_and(|n| n.parse::<u32>().is_ok()))
+        .find(|name| {
+            std::fs::read_to_string(drm.join(name).join("device/uevent")).is_ok_and(|uevent| {
+                uevent
+                    .lines()
+                    .any(|l| l.strip_prefix("PCI_SLOT_NAME=").is_some_and(|s| s.trim() == slot))
+            })
+        })
+        .ok_or_else(|| unavailable("no render node of this host is that card's"))?;
+    let nodes = vec![root.join("dev/kfd"), root.join("dev/dri").join(render)];
+    if let Some(missing) = nodes.iter().find(|n| !n.exists()) {
+        return Err(unavailable(&format!("{} is not there", missing.display())));
+    }
+    Ok(nodes)
+}
+
+/// The group that owns a device node, by number, so the container's user is added to it whatever its image names
+/// its groups. Linux alone hands over device nodes.
+fn owner_group(node: &Path) -> Result<u32, RuntimeError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(node)
+            .map(|m| m.gid())
+            .map_err(|e| RuntimeError::DeviceUnavailable(format!("{}: {e}", node.display())))
+    }
+    #[cfg(not(unix))]
+    {
+        Err(RuntimeError::DeviceUnavailable(format!(
+            "{}: AMD cards are handed over on Linux only",
+            node.display()
+        )))
+    }
 }
 
 /// The bytes free to an unprivileged writer on the file system holding `dir`, or why they cannot be read. Unix only.
@@ -2885,15 +2981,89 @@ mod tests {
 
     #[test]
     fn a_whole_card_and_a_mig_instance_are_handed_over_by_their_uuid_and_nothing_else_is() {
+        let root = Path::new("/nowhere");
         for id in [
             "GPU-314ff147-b152-3a61-162c-d127e3ec73e8",
             "MIG-9d534ce5-32ef-5865-bac6-a1d9e895ee4a",
         ] {
-            let r = handed_over(id).unwrap();
-            assert_eq!(r.device_ids, Some(vec![id.to_string()]));
-            assert_eq!(r.driver.as_deref(), Some("nvidia"));
+            let h = handed_over(&[id.into()], root).unwrap();
+            assert_eq!(h.requests.len(), 1);
+            assert_eq!(h.requests[0].device_ids, Some(vec![id.to_string()]));
+            assert_eq!(h.requests[0].driver.as_deref(), Some("nvidia"));
+            assert!(h.nodes.is_empty() && h.groups.is_empty());
         }
-        assert!(matches!(handed_over("gpu-0"), Err(RuntimeError::DeviceUnavailable(_))));
+        assert!(matches!(
+            handed_over(&["gpu-0".into()], root),
+            Err(RuntimeError::DeviceUnavailable(_))
+        ));
+    }
+
+    fn amd_host() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        let put = |rel: &str, text: &str| {
+            let path = root.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        put(
+            "sys/class/drm/card0/device/uevent",
+            "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:03:00.0\n",
+        );
+        put(
+            "sys/class/drm/renderD128/device/uevent",
+            "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:03:00.0\n",
+        );
+        put(
+            "sys/class/drm/renderD129/device/uevent",
+            "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:c3:00.0\n",
+        );
+        put(
+            "sys/class/drm/renderD130/device/uevent",
+            "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:e3:00.0\n",
+        );
+        for node in ["dev/kfd", "dev/dri/renderD128", "dev/dri/renderD129", "dev/dri/card0"] {
+            put(node, "");
+        }
+        root
+    }
+
+    #[test]
+    fn an_amd_card_is_handed_over_as_kfd_and_its_own_render_node_alone() {
+        let root = amd_host();
+        let nodes = amd_nodes("0000:c3:00.0", root.path()).unwrap();
+        assert_eq!(
+            nodes,
+            vec![root.path().join("dev/kfd"), root.path().join("dev/dri/renderD129")],
+            "never another card's node, nor all of /dev/dri"
+        );
+        let unknown = amd_nodes("0000:99:00.0", root.path()).unwrap_err().to_string();
+        assert!(
+            unknown.contains("AMD-0000:99:00.0") && unknown.contains("no render node"),
+            "{unknown}"
+        );
+        let missing = amd_nodes("0000:e3:00.0", root.path()).unwrap_err().to_string();
+        assert!(
+            missing.contains("renderD130") && missing.contains("is not there"),
+            "{missing}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn amd_cards_share_kfd_once_and_the_container_joins_the_groups_that_own_their_nodes() {
+        use std::os::unix::fs::MetadataExt;
+        let root = amd_host();
+        let gid = std::fs::metadata(root.path().join("dev/kfd"))
+            .unwrap()
+            .gid()
+            .to_string();
+        let h = handed_over(&["AMD-0000:03:00.0".into(), "AMD-0000:c3:00.0".into()], root.path()).unwrap();
+        let paths: Vec<&str> = h.nodes.iter().map(|n| n.path_on_host.as_deref().unwrap()).collect();
+        assert_eq!(paths, ["/dev/kfd", "/dev/dri/renderD128", "/dev/dri/renderD129"]);
+        assert!(h.nodes.iter().all(|n| n.path_in_container == n.path_on_host));
+        assert!(h.nodes.iter().all(|n| n.cgroup_permissions.as_deref() == Some("rw")));
+        assert_eq!(h.groups, vec![gid], "by number, once");
+        assert!(h.requests.is_empty(), "nothing asked of the NVIDIA toolkit");
     }
 
     #[test]
@@ -3477,6 +3647,11 @@ mod tests {
         assert_eq!(
             env_of(&with_devices(&[], &[("A", "1")])),
             vec!["A=1".to_string(), "HOME=/tmp".to_string()]
+        );
+        assert_eq!(
+            env_of(&with_devices(&["AMD-0000:03:00.0"], &[("A", "1")])),
+            vec!["A=1".to_string(), "HOME=/tmp".to_string()],
+            "nothing of NVIDIA's for an AMD card"
         );
     }
 

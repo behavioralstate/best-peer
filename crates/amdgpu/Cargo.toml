@@ -1,0 +1,13 @@
+[package]
+name = "best-peer-amdgpu"
+description = "The Gpu adapter for AMD cards through the amdgpu driver's sysfs: each card with its memory, temperature, power, utilisation and the host's ROCm release, read live. Thin; its reading of sysfs is tested against a recorded tree, and it is proven on an AMD host by hand."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+best-peer-gpu = { path = "../gpu" }
+
+[dev-dependencies]
+tempfile = "3"
