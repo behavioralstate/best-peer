@@ -304,7 +304,7 @@ query, and the host CPU with the system memory listed after the cards; a host wi
 start, with the fix. `amdgpu` reads the AMD cards the amdgpu driver runs, from sysfs: each card's name, memory,
 temperature, power and utilisation, and as its compute API the ROCm release installed at `/opt/rocm`, which a
 workload's ROCm version is matched against; a host without such a card or without ROCm is refused at start, with the
-fix. A job handed an AMD card gets `/dev/kfd` and that card's render node, and joins the groups that own them.
+fix. A job handed an AMD card gets `/dev/kfd` and that card's render node, and joins the groups that own them, never root's: a node only root's group may open is not opened by a job.
 `none` says this host has no accelerator, and the CPU is the one device.
 
 The container engine is Docker on the same host, reached through its socket or named pipe; the peer refuses to start

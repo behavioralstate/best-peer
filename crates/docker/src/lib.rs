@@ -1896,18 +1896,7 @@ fn handed_over(devices: &[DeviceId], root: &Path) -> Result<Handover, RuntimeErr
             handover.requests.push(nvidia_request(id)?);
         }
     }
-    let mut groups: Vec<String> = Vec::new();
-    for node in &nodes {
-        let gid = owner_group(node)?;
-        if gid == 0 {
-            continue;
-        }
-        let group = gid.to_string();
-        if !groups.contains(&group) {
-            groups.push(group);
-        }
-    }
-    handover.groups = groups;
+    handover.groups = joined(&nodes.iter().map(|n| owner_group(n)).collect::<Result<Vec<_>, _>>()?);
     handover.nodes = nodes
         .iter()
         .map(|node| {
@@ -1921,6 +1910,18 @@ fn handed_over(devices: &[DeviceId], root: &Path) -> Result<Handover, RuntimeErr
         })
         .collect();
     Ok(handover)
+}
+
+/// The groups a container joins for nodes owned by `gids`: each once, by number, in order, never root's.
+fn joined(gids: &[u32]) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for gid in gids.iter().filter(|g| **g != 0) {
+        let group = gid.to_string();
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    groups
 }
 
 /// What the NVIDIA container toolkit is asked for to hand device `id` to a container.
@@ -3034,6 +3035,14 @@ mod tests {
     }
 
     #[test]
+    fn a_container_joins_each_group_that_owns_its_nodes_once_by_number_and_never_roots() {
+        assert_eq!(joined(&[44, 992, 44]), vec!["44".to_string(), "992".to_string()]);
+        assert_eq!(joined(&[0, 992, 0]), vec!["992".to_string()]);
+        assert!(joined(&[0]).is_empty());
+        assert!(joined(&[]).is_empty());
+    }
+
+    #[test]
     fn an_amd_card_is_handed_over_as_kfd_and_its_own_render_node_alone() {
         let root = amd_host();
         let nodes = amd_nodes("0000:c3:00.0", root.path()).unwrap();
@@ -3068,8 +3077,11 @@ mod tests {
         assert_eq!(paths, ["/dev/kfd", "/dev/dri/renderD128", "/dev/dri/renderD129"]);
         assert!(h.nodes.iter().all(|n| n.path_in_container == n.path_on_host));
         assert!(h.nodes.iter().all(|n| n.cgroup_permissions.as_deref() == Some("rw")));
-        let expected: Vec<String> = if gid == "0" { vec![] } else { vec![gid] };
-        assert_eq!(h.groups, expected, "by number, once, and never root's");
+        assert_eq!(
+            h.groups,
+            joined(&[gid.parse().unwrap()]),
+            "the groups of the nodes it was handed"
+        );
         assert!(h.requests.is_empty(), "nothing asked of the NVIDIA toolkit");
     }
 

@@ -295,7 +295,9 @@ fn in_size_terms(text: &str, devices: &[&str]) -> String {
         let id = rest[i + 4..]
             .chars()
             .take_while(|c| c.is_ascii_hexdigit() || *c == '-' || *c == ':' || *c == '.')
-            .count();
+            .collect::<String>()
+            .trim_end_matches([':', '.'])
+            .len();
         if id >= 8 {
             out.push_str(&rest[..i]);
             out.push_str("its device");
@@ -3337,6 +3339,14 @@ mod tests {
         assert_eq!(
             in_size_terms("AMD-0000:c3:00.0 is busy", &["AMD-0000:03:00.0"]),
             "its device is busy"
+        );
+        assert_eq!(
+            in_size_terms(
+                "busy: AMD-0000:c3:00.0. Pick GPU-314ff147-b152-3a61-162c-d127e3ec73e8: or MIG-9d534ce5-32ef.",
+                &[]
+            ),
+            "busy: its device. Pick its device: or its device.",
+            "the punctuation after an id stays"
         );
         assert_eq!(
             in_size_terms("the image MIG-ok was not found", &[]),
