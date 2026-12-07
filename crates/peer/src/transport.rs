@@ -148,6 +148,6 @@ impl Transport for InProcess {
     fn call(&self, req: Request<Body>) -> BoxFuture<'static, Result<Response<Body>, String>> {
         use tower::ServiceExt;
         let router = self.router.clone();
-        Box::pin(async move { router.oneshot(req).await.map_err(|e| e.to_string()) })
+        Box::pin(async move { router.oneshot(req).await.map_err(|e| match e {}) })
     }
 }
