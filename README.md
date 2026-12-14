@@ -194,6 +194,14 @@ utilisation, temperature and power, each workload's phase and prompts, the door'
 for it alone, `best-peer approve <code> --may metrics`, and give it to the collector: [Metrics](#metrics) says what it
 reads and how a collector is set up.
 
+## Member of a door
+
+A peer serves its own door, as above, or joins a door that places work on it: `best-peer member`, on Linux, dials out
+to that door and needs no inbound port, so a machine behind NAT joins too. The person registers the machine at the
+door and is shown its key once; the peer reads the door's address, the account, its name and the key from the
+settings the door names, and then takes the door's orders.
+What the member tells the door, and every setting, is [crates/member/README.md](crates/member/README.md).
+
 ## Layout
 
 | Crate | What it owns |
@@ -210,6 +218,7 @@ reads and how a collector is set up.
 | `crates/disk` | `best-peer-disk`, the helper that makes, releases and removes a job's disk for a peer that may not mount, run as root by systemd for one request at a time, and the client the Docker adapter asks it with (`with_disk_helper`). Its checks, the walk of a release and the client are unit-tested; its mounts are proven on a host by hand. |
 | `crates/native` | The `Runtime` adapter for engines already running on the host outside any container (an installed Ollama): a deploy binds to the engine's own port, with no image to pull; jobs need Docker. |
 | `crates/engine-http` | The `Engine` adapter over the engines' own HTTP APIs. |
+| `crates/member` | `best-peer member`: the peer as a member of a door that places work on it, by dialling out, with no inbound port. It holds the door's stream, reports the readings, runs each placement in the closed box and reports the facts, in the member contract its README defines. Linux only. Its tests run on fakes of the door and the runtime. Everything it tells the door, and every setting, is in [its README](crates/member/README.md). |
 
 The three adapters are thin and proven on a host by hand, with the proof on the slice's issue; they are never
 unit-tested and CI runs on the fakes. Accelerator adapters (NVML, ROCm) are separate crates too, and join the same way.

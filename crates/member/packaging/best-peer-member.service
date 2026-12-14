@@ -1,0 +1,23 @@
+[Unit]
+Description=best-peer member
+Requires=docker.service
+After=docker.service network-online.target best-peer-disk.socket
+Wants=network-online.target best-peer-disk.socket
+
+[Service]
+User=best-peer-member
+Group=best-peer-member
+EnvironmentFile=/etc/best-peer-member/env
+StateDirectory=best-peer-member
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/best-peer member
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

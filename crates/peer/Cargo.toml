@@ -50,6 +50,7 @@ webpki-roots = "1"
 tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+best-peer-member = { path = "../member" }
 rustix = { version = "1", features = ["event", "process"] }
 
 [dev-dependencies]

@@ -334,6 +334,7 @@ usage:
   best-peer revoke <name>      take back every credential of a connection (best-peer revoke --help)
   best-peer hold …             this machine's devices take no new work, for a while (best-peer hold --help)
   best-peer release …          the devices held take work again (best-peer release --help)
+  best-peer member             join a door that places work on this machine, by dialling out (Linux; crates/member)
   best-peer --version          say which build this is
   best-peer --help             this
 
@@ -362,6 +363,7 @@ fn main() {
         Some("revoke") => revoke(&args[1..]),
         Some("hold") => hold(&args[1..]),
         Some("release") => release(&args[1..]),
+        Some("member") => join_door(&args[1..]),
         Some("--version" | "-V" | "version") => println!("best-peer {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h" | "help") => println!("{HELP}"),
         Some(other) => {
@@ -369,6 +371,17 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn join_door(args: &[String]) {
+    best_peer_member::cli::run(args)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn join_door(_args: &[String]) {
+    eprintln!("best-peer member runs on Linux only: each placement runs in the closed box, which is Linux's");
+    std::process::exit(2);
 }
 
 /// The hardware the peer places workloads on, by `BEST_PEER_GPU`: `nvml` (the default) reads the NVIDIA cards
