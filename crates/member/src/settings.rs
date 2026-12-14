@@ -485,7 +485,13 @@ pub fn door_registry(text: &str) -> Result<String, String> {
             "BEST_PEER_MEMBER_DOOR_REGISTRY={text:?} is not a registry: name the door's own registry alone, as registry.door.example"
         ));
     }
-    Ok(crate::image::canonical_registry(text))
+    let registry = crate::image::canonical_registry(text);
+    if crate::image::local(&registry) {
+        return Err(format!(
+            "BEST_PEER_MEMBER_DOOR_REGISTRY={text:?} is localhost or a loopback, private or link-local address: the node never pulls from one, so name the door's public registry"
+        ));
+    }
+    Ok(registry)
 }
 
 pub fn host_memory() -> Option<u64> {
@@ -726,7 +732,14 @@ mod tests {
             Some(vec!["registry.door.example".to_string(), "ghcr.io".into()])
         );
         assert_eq!(with_door("*").unwrap().registries, None);
-        for bad in ["registry.door.example/x", "a b", "*", "a.example,b.example"] {
+        for bad in [
+            "registry.door.example/x",
+            "a b",
+            "*",
+            "a.example,b.example",
+            "localhost:5000",
+            "10.0.0.5:5000",
+        ] {
             let mut pairs = complete();
             pairs.push(("BEST_PEER_MEMBER_DOOR_REGISTRY", bad));
             let why = Settings::read(env(&pairs)).unwrap_err();

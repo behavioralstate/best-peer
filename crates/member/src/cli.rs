@@ -19,14 +19,37 @@ const RUNTIME_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub const COMMAND: &str = "member";
 
+pub const HELP: &str = "\
+best-peer member: joins a door that places work on this machine, by dialling out, with no inbound port.
+
+usage:
+  best-peer member             join the door, with the settings below
+  best-peer member --help      this
+
+settings, as environment variables:
+  BEST_PEER_MEMBER_DOOR        the door's address, https:// (required)
+  BEST_PEER_MEMBER_ACCOUNT     the account the machine was registered on (required)
+  BEST_PEER_MEMBER_NODE        the machine's name as registered (required)
+  BEST_PEER_MEMBER_NODE_KEY    the key the door showed once (or BEST_PEER_MEMBER_ONBOARDING_TOKEN)
+  BEST_PEER_MEMBER_DATA        the folder for the node's records (default ~/.best-peer-member)
+
+Every setting, and what the member tells the door: https://github.com/behavioralstate/best-peer/blob/main/crates/member/README.md";
+
 pub fn run(args: &[String]) {
-    if args.first().map(String::as_str) == Some(crate::proxy::COMMAND) {
-        let sites = std::env::var(crate::proxy::SITES_VARIABLE).ok();
-        let job_port = std::env::var(crate::proxy::JOB_PORT_VARIABLE).ok();
-        if let Err(why) = crate::proxy::run(sites, job_port) {
-            fail(&why);
+    match args.first().map(String::as_str) {
+        None => {}
+        Some(proxy) if proxy == crate::proxy::COMMAND => {
+            let sites = std::env::var(crate::proxy::SITES_VARIABLE).ok();
+            let job_port = std::env::var(crate::proxy::JOB_PORT_VARIABLE).ok();
+            if let Err(why) = crate::proxy::run(sites, job_port) {
+                fail(&why);
+            }
+            return;
         }
-        return;
+        Some("-h" | "--help") => return println!("{HELP}"),
+        Some(other) => fail(&format!(
+            "{other:?} is not something best-peer member takes: run it with no argument, or best-peer member --help"
+        )),
     }
     match crate::run_to_end(serve(), RUNTIME_GRACE) {
         Ok(Ended::Asked) => {}

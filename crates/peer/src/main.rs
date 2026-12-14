@@ -334,7 +334,7 @@ usage:
   best-peer revoke <name>      take back every credential of a connection (best-peer revoke --help)
   best-peer hold …             this machine's devices take no new work, for a while (best-peer hold --help)
   best-peer release …          the devices held take work again (best-peer release --help)
-  best-peer member             join a door that places work on this machine, by dialling out (Linux; crates/member)
+  best-peer member             join a door that places work on this machine, by dialling out (Linux; best-peer member --help)
   best-peer --version          say which build this is
   best-peer --help             this
 

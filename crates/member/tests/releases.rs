@@ -30,6 +30,31 @@ async fn node_of(fake: &FakePlatform, extra: &[(&str, &str)], build: Option<&str
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_node_with_no_releases_named_checks_for_no_newer_build_and_says_so() {
+    let (captured, _guard) = capture();
+    let fake = FakePlatform::start().await;
+    fake.release(200, &format!("{NEXT}\n"));
+    let mut settings = settings(&fake.url, &[]);
+    settings.build = Some(MINE.into());
+    settings.releases = None;
+    let tuning = best_peer_member::Tuning {
+        update_after: Duration::ZERO,
+        update_every: Duration::from_millis(50),
+        ..quick()
+    };
+    let node = Node::new(settings, Arc::new(card()), Arc::new(engine()), tuning)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), node.watch_releases())
+        .await
+        .expect("the watch ends at once when no releases are named");
+    let log = captured.text();
+    assert_eq!(fake.latest_asked(), 0);
+    assert!(log.contains("BEST_PEER_MEMBER_RELEASES is not set"), "{log}");
+    assert!(!log.contains(TOLD), "{log}");
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_node_whose_build_is_not_the_latest_released_says_so_once_per_release_with_how_to_upgrade() {
     let (captured, _guard) = capture();
     let fake = FakePlatform::start().await;

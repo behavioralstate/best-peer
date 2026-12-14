@@ -31,6 +31,36 @@ fn a_missing_setting_refuses_the_start_naming_it_before_anything_is_touched() {
 }
 
 #[test]
+fn help_says_what_the_member_reads_and_an_argument_it_does_not_take_is_refused_naming_it() {
+    let help = Command::new(env!("CARGO_BIN_EXE_best-peer"))
+        .args(["member", "--help"])
+        .env_clear()
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&help.stdout);
+    assert_eq!(help.status.code(), Some(0), "{said}");
+    for name in [
+        "BEST_PEER_MEMBER_DOOR",
+        "BEST_PEER_MEMBER_ACCOUNT",
+        "BEST_PEER_MEMBER_NODE",
+        "BEST_PEER_MEMBER_NODE_KEY",
+    ] {
+        assert!(said.contains(name), "{said}");
+    }
+    let typo = Command::new(env!("CARGO_BIN_EXE_best-peer"))
+        .args(["member", "strat"])
+        .env_clear()
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&typo.stderr);
+    assert_eq!(typo.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("\"strat\" is not something best-peer member takes"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_cleartext_platform_off_loopback_refuses_the_start() {
     let out = Command::new(env!("CARGO_BIN_EXE_best-peer"))
         .arg("member")

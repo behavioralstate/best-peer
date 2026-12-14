@@ -194,13 +194,22 @@ utilisation, temperature and power, each workload's phase and prompts, the door'
 for it alone, `best-peer approve <code> --may metrics`, and give it to the collector: [Metrics](#metrics) says what it
 reads and how a collector is set up.
 
-## Member of a door
+**7. Or join a door instead.** On Linux, a machine can be a member of a door that places work on peers, in place of
+serving a door of its own: it dials out to that door, so it needs no inbound port and joins from behind NAT too.
+Register the machine at the door, which shows its key once, then:
 
-A peer serves its own door, as above, or joins a door that places work on it: `best-peer member`, on Linux, dials out
-to that door and needs no inbound port, so a machine behind NAT joins too. The person registers the machine at the
-door and is shown its key once; the peer reads the door's address, the account, its name and the key from the
-settings the door names, and then takes the door's orders.
-What the member tells the door, and every setting, is [crates/member/README.md](crates/member/README.md).
+```bash
+export BEST_PEER_MEMBER_DOOR=https://<the door>
+export BEST_PEER_MEMBER_ACCOUNT=<your account id, as the door shows it>
+export BEST_PEER_MEMBER_NODE=<the machine's name, as you registered it>
+export BEST_PEER_MEMBER_NODE_KEY=<the key the door showed once>
+best-peer member
+```
+
+The terminal shows `best-peer-member is on the platform` with the bounds it runs under, then each order the door
+places as it runs. A setting missing or wrong stops it at once, naming the setting (exit code 2); a key the door
+refuses stops it with exit code 3. `best-peer member --help` lists the settings; [crates/member/README.md](crates/member/README.md)
+has every one, what the member tells the door, and how to run it as a service.
 
 ## Layout
 
@@ -239,6 +248,9 @@ x86_64; macOS Apple silicon), with `SHA256SUMS` and a build provenance attestati
 (`gh attestation verify <archive> --repo behavioralstate/best-peer`).
 `best-peer --version` says which it is; `best-peer --help` lists the commands, and `--help` after any of them
 (`best-peer approve --help`, `best-peer hold --help`) says what it takes.
+`best-peer member`, on Linux, runs the peer as a member of a door instead of serving one (step 7 of
+[Try it on your machine](#try-it-on-your-machine)); its settings are its own, `BEST_PEER_MEMBER_*`, in
+[crates/member/README.md](crates/member/README.md).
 
 `BEST_PEER_LISTEN` (default `127.0.0.1:7777`) is where it listens; `BEST_PEER_ENDPOINT` is the consumer-facing base URL
 the manifest advertises, required when the peer listens on every interface. An `http://` endpoint is served only

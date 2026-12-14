@@ -11,8 +11,7 @@ sets the settings it may set by their names here (`BEST_PEER_MEMBER_*`).
 It is Linux only, built on this workspace's crates: `best-peer-gpu` (the device shape the readings are written
 from), `best-peer-nvml` (an NVIDIA card, through its driver), `best-peer-amdgpu` (an AMD card, through the amdgpu
 driver), `best-peer-runtime` (the container runtime and its closed box) and `best-peer-docker` (Docker, with an NVIDIA
-card handed over by its NVML UUID and an AMD card as `/dev/kfd` and its own render node). It moved here from a binary
-of its own (behavioralstate/spec#397).
+card handed over by its NVML UUID and an AMD card as `/dev/kfd` and its own render node).
 
 ## Run it on a GPU host
 
@@ -24,7 +23,7 @@ AMD card ROCm supports, the amdgpu driver and ROCm installed (`/opt/rocm/.info/v
 reports as the card's `rocm` version), and Docker with no toolkit: the node hands the card to a container as
 `/dev/kfd` and that card's own render node. A host with both is offered with both. Register the node on the
 site first: the site shows its key once. The node also makes each order's disk as an ext4 file system on a loop device,
-so the host runs best-peer's disk helper (`best-peer-disk`, installed with the node by `install.sh`), which alone mounts; the node never does.
+so the host runs best-peer's disk helper (`best-peer-disk`, installed as [the workspace's README](../../README.md#run-as-a-service-with-the-disk-helper) says), which alone mounts; the node never does.
 
 **A card split with MIG** (a data-centre card such as an A100 or H100) is offered as its instances, each a device of
 its own, and not as the card. Turn MIG on and make the instances before the node starts, as root:
@@ -102,12 +101,12 @@ best-peer or anything else on the same engine is left alone.
 
 ## Install and upgrade
 
-There is no installer in this repository yet: a host builds best-peer and sets the member up as
+`best-peer member` is in the `best-peer` binary, which a host takes from a release or builds; it is then set up as
 [Run as a service](#run-as-a-service) says, with best-peer's disk helper installed as [the workspace's
-README](../../README.md) says. An upgrade is a newer `best-peer` binary in its place and
-`systemctl restart best-peer-member`, so the orders it was running end as stopped: do it when the node is not rented.
-A signed installer, and the releases it installs from, come with behavioralstate/spec#397's next slice; until then
-`BEST_PEER_MEMBER_RELEASES` is unset and the node checks for no newer build.
+README](../../README.md#run-as-a-service-with-the-disk-helper) says. An upgrade is a newer `best-peer` binary in its
+place and `systemctl restart best-peer-member`, so the orders it was running end as stopped: do it when the node is
+not rented. A node checks for a newer build only when `BEST_PEER_MEMBER_RELEASES` names where its builds are
+released ([Settings](#settings)); unset, as it is by default, it makes no check.
 
 ### Upgrades on their own
 
@@ -120,31 +119,36 @@ left to send, it asks its installer for the build by writing `wanted`, the build
 checks a signature. Root's side installs the build only when it verifies, writes `pending` before it installs, and
 puts the build back when the node, up on it, has not written `accepted` in time; a build it does not install is
 answered in `refused`, and the node then stops draining, takes orders again and asks again after its bound (20
-minutes). The last build root put back goes with every reading (`FailedBuild`). That side is the installer's, which
-comes with the next slice: a node with no `upgrade` directory stays on its build, and logs once that its account
-upgrades its nodes automatically.
+minutes). The last build root put back goes with every reading (`FailedBuild`). That side is whatever installed the
+node as root, never the node: a node with no `upgrade` directory stays on its build, and logs once that its account
+upgrades its nodes automatically and how to upgrade it by hand.
 
 ## Run as a service
 
 Docker's socket is root on the host: whoever reaches it can run a container that mounts `/`. So the node never runs
 as the owner's own login, or as any user that can `sudo`, and a bug the platform can reach stays in a user that owns
-nothing but the node's records. The installer does this; a host that builds the node itself does it as root, once:
+nothing but the node's records: the user and group `best-peer`, the ones best-peer's disk helper answers. As root,
+once (`useradd` is skipped when the host already has the user, for a door it serves too):
 
 ```bash
 cargo build --release --locked -p best-peer
 install -m 0755 target/release/best-peer /usr/local/bin/best-peer
-useradd --system --home-dir /var/lib/best-peer-member --shell /usr/sbin/nologin --user-group best-peer-member
-usermod --groups docker best-peer-member
+useradd --system --home-dir /var/lib/best-peer-member --shell /usr/sbin/nologin --user-group best-peer
+usermod --groups docker best-peer
 install -d -m 0700 -o root -g root /etc/best-peer-member
 install -m 0600 -o root -g root /dev/null /etc/best-peer-member/env
 ```
 
-`id best-peer-member` must then list `best-peer-member` and `docker` and nothing else: not `sudo`, not `wheel`, not `adm`. The card is
+A release's `best-peer` (built on glibc 2.35) serves in place of the one built here. Either must run on glibc 2.36: the
+node runs this same binary as the door of an order's network, in `gcr.io/distroless/cc-debian12`, so a binary built on a
+host with a newer glibc fails every order that names a network or a port ("the node could not open the order's network").
+
+`id best-peer` must then list `best-peer` and `docker` and nothing else: not `sudo`, not `wheel`, not `adm`. The card is
 reached through `/dev/nvidia*`, which the driver makes readable to every user, so no other group is needed. An AMD
 card is read from sysfs, which every user may read; a container handed one joins the groups that own `/dev/kfd` and
 its render node, so the node's user needs neither.
 
-`/etc/best-peer-member/env`, edited as root (systemd reads it before it drops to `best-peer-member`, so the node's user cannot
+`/etc/best-peer-member/env`, edited as root (systemd reads it before it drops to `best-peer`, so the node's user cannot
 read it back). Example values only:
 
 ```bash
@@ -162,7 +166,7 @@ machine, then the node claims its onboarding with the token and the key it makes
 `/etc/systemd/system/best-peer-member.service` is [`packaging/best-peer-member.service`](packaging/best-peer-member.service).
 
 Then `systemctl daemon-reload && systemctl enable --now best-peer-member`, and `journalctl -u best-peer-member -f` reads its
-log. `StateDirectory=` makes `/var/lib/best-peer-member` the `best-peer-member` user's, mode 0700, as `BEST_PEER_MEMBER_DATA` must be. A crash
+log. `StateDirectory=` makes `/var/lib/best-peer-member` the `best-peer` user's, mode 0700, as `BEST_PEER_MEMBER_DATA` must be. A crash
 or a start refused is started again after ten seconds; exit code 3 is not, since it means the key or the onboarding
 token was refused and starting again cannot mend that: register the node again, write the new key to the env file and
 `systemctl restart best-peer-member`. Exit code 4 is the node restarting itself to run on settings the platform set ([Settings](#settings)), and it is started again after ten seconds too; a node not run as a service must be started again by whoever runs it. SIGTERM, which `systemctl stop` sends, stops the node's containers and tells their
@@ -244,7 +248,7 @@ since Docker's disk is known only once the engine answers.
 | `BEST_PEER_MEMBER_PULL_LONGEST` | `6h` | The longest an image's pull may take however it moves, so a trickle does not hold the device for a day; past it the order is told `JobFailed`. The platform's pull token works for 6 hours, so a private image's pull ends by then even if this is longer. |
 | `BEST_PEER_MEMBER_IMAGES_KEPT_FOR` | `7d` | How long an image the node downloaded for an order stays on the engine for a next order of it, once its last order ends, at most `7d`, the longest renters are told; `0` removes it at once. Its room is given back sooner whenever anything needs it (see the numbered list below). |
 | `BEST_PEER_MEMBER_REGISTRIES` | `docker.io,ghcr.io,nvcr.io` | The registries an order's image may come from besides the door's own, split by commas: the default's, fewer or more, as the host owner chooses. `BEST_PEER_MEMBER_DOOR_REGISTRY`, the door's own registry, where an account keeps its private images, is always allowed, whatever the list names: the node pulls an image of an order placed on it from there with a credential the platform gives for that order's repository alone. `index.docker.io` and `registry-1.docker.io` count as `docker.io`; name a registry without its scheme's default port (`ghcr.io`, not `ghcr.io:443`, which Docker reads as another registry, and the node warns at start). An entry that is `localhost` or a local address refuses the start, naming it, since nothing is ever pulled from one. `*`, alone, allows any registry, and the node warns at start: a renter's own registry then sees the host's public address, and can make the host's Docker send requests to the host's loopback, its network or its cloud metadata address, through its login, a redirect or a name that changes its answer, which the node's address check cannot see. |
-| `BEST_PEER_MEMBER_DOOR_REGISTRY` | (unset) | The door's own registry, where an account keeps its private images, as `registry.door.example`: always allowed, whatever `BEST_PEER_MEMBER_REGISTRIES` names, and pulled from with a credential the door gives for that order's repository alone. A value with a `/`, a comma or a space refuses the start, naming it. |
+| `BEST_PEER_MEMBER_DOOR_REGISTRY` | (unset) | The door's own registry, where an account keeps its private images, as `registry.door.example`: always allowed, whatever `BEST_PEER_MEMBER_REGISTRIES` names, and pulled from with a credential the door gives for that order's repository alone. A value with a `/`, a comma or a space, or one that is `localhost` or a local address, from which nothing is ever pulled, refuses the start, naming it. |
 | `BEST_PEER_MEMBER_LOG_BOUND` | `16M` | The most of a run's output (its standard output and error) the node sends the platform; past it the rest is dropped and counted. `0` sends none. |
 | `BEST_PEER_MEMBER_UPDATE_CHECK` | `on` | Whether the node checks for a newer build: a minute after it starts and every 6 hours it reads `latest` from `BEST_PEER_MEMBER_RELEASES`, as the installer does, and when that names another build than its own it logs a warning naming both and the command that upgrades it, once for each build `latest` names; quiet while its account upgrades it on its own ([Upgrades on their own](#upgrades-on-their-own)), which this setting does not touch. `off` stops the check; a node that knows no commit it was built from makes none. |
 | `BEST_PEER_MEMBER_RELEASES` | (unset) | Where the node's builds are released, the place the installer takes by the same name; unset, the node checks for no newer build. Set, it is `https://`, or `http://` on this machine's loopback (or any host with `BEST_PEER_MEMBER_CLEARTEXT=vpn`). Only `latest` is read from it, with no key, through 3 redirects at most, each held to the same rule; read only while `BEST_PEER_MEMBER_UPDATE_CHECK` is on, and refused at start then when it is neither. |
@@ -514,7 +518,7 @@ engine, a runtime pulled, kept, removed or not, facts refused or sent again; an 
 followed to its end, that passed the node's bounds (with the bytes dropped), or that the platform refused (dropped);
 that the platform has not taken the output for a while and the node drops what comes past 64 MiB (once until it takes
 some again); that another build is the latest released, with the command that upgrades it (once for each build; the
-install command is named in full only for the public releases, never a `BEST_PEER_MEMBER_RELEASES` of the host's own), or that
+install command is described, never the address of `BEST_PEER_MEMBER_RELEASES`, which may be a place of the host's own), or that
 the check is off or cannot run with no build known; that it drains for another build, asks its installer for it, stops
 draining (the platform wants its build again, its installer refused, with the reason, or it was not restarted within
 its bound), that a wanted build failed on its host before, that its installer set up no upgrades, or that it came up

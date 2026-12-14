@@ -290,6 +290,27 @@ async fn a_node_installed_without_upgrades_stays_on_its_build_and_tells_its_owne
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_node_installed_without_upgrades_or_releases_names_the_install_command_it_was_installed_with() {
+    let (log, _guard) = capture();
+    let fake = FakePlatform::start().await;
+    let data = data_dir();
+    let mut settings = settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]);
+    settings.build = Some(OWN.into());
+    settings.releases = None;
+    let node = Node::new(settings, Arc::new(card()), Arc::new(engine()), quick())
+        .await
+        .unwrap();
+    let u = Upgradable { fake, node, data };
+    drained(&u).await;
+    let text = log.text();
+    assert_eq!(text.matches("set up no upgrades").count(), 1, "{text}");
+    assert!(
+        text.contains("the install command the node was installed with"),
+        "{text}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn the_release_watch_is_quiet_while_the_node_upgrades_itself() {
     let (log, _guard) = capture();
     let fake = FakePlatform::start().await;
