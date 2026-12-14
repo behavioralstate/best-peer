@@ -1745,7 +1745,7 @@ impl Node {
                 tracing::warn!(
                     wanted = %wanted,
                     bound_s = self.tuning.upgrade_bound.as_secs(),
-                    "the node asked its installer for the upgrade and was not restarted within the bound: it takes orders again, and asks again later; the installer's log says why (journalctl -u best-peer-member-upgrade)"
+                    "the node asked its installer for the upgrade and was not restarted within the bound: it takes orders again, and asks again later; the installer's own log says why"
                 );
             }
             Step::Stop => {

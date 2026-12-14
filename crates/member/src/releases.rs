@@ -60,4 +60,5 @@ pub async fn latest(releases: &str, cleartext: Cleartext, bound: Duration) -> Re
     }
 }
 
-pub const UPGRADE: &str = "a newer best-peer binary in place of this one, then systemctl restart best-peer-member";
+pub const UPGRADE: &str =
+    "a newer best-peer binary in place of this one, then the node started again (systemctl restart best-peer-member, run as the service)";

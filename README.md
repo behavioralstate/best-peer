@@ -200,8 +200,9 @@ It runs orders in Docker, as the Docker way above asks, and makes each order's d
 ([Run as a service with the disk helper](#run-as-a-service-with-the-disk-helper)); without the helper it takes no
 order that names a disk. Whoever reaches Docker's socket is root on the host, so a member that stays runs as the
 `best-peer` user under systemd, never as your login ([crates/member/README.md](crates/member/README.md#run-as-a-service));
-the lines below are a first try from a shell whose user is in the `docker` group. Register the machine at the door,
-which shows its key once, then:
+the lines below are a first try from a shell whose user is in the `docker` group. That try makes no disk, since the
+helper answers the `best-peer` user alone, so it takes no order that names one; run as that user, it does. Register the
+machine at the door, which shows its key once, then:
 
 ```bash
 export BEST_PEER_MEMBER_DOOR=https://<the door>
