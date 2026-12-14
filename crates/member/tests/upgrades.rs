@@ -290,7 +290,7 @@ async fn a_node_installed_without_upgrades_stays_on_its_build_and_tells_its_owne
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_node_installed_without_upgrades_or_releases_names_the_install_command_it_was_installed_with() {
+async fn a_node_installed_without_upgrades_or_releases_says_how_to_upgrade_it_by_hand() {
     let (log, _guard) = capture();
     let fake = FakePlatform::start().await;
     let data = data_dir();
@@ -304,10 +304,7 @@ async fn a_node_installed_without_upgrades_or_releases_names_the_install_command
     drained(&u).await;
     let text = log.text();
     assert_eq!(text.matches("set up no upgrades").count(), 1, "{text}");
-    assert!(
-        text.contains("the install command the node was installed with"),
-        "{text}"
-    );
+    assert!(text.contains("systemctl restart best-peer-member"), "{text}");
 }
 
 #[tokio::test(flavor = "current_thread")]

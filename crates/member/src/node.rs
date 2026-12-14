@@ -65,7 +65,7 @@ pub const NO_DISK: &str = "the node could not make the order's disk";
 pub const DISK_DIRS: [&str; 3] = ["in", "out", "work"];
 pub const PROBE_DISK: &str = "best-peer-member-probe";
 const PROBE_BYTES: u64 = 16 << 20;
-pub const HELPER_TOO_OLD: &str = "the disk helper made a disk without what this node mounts: it is older than this node. Run the install command this node was installed with again, as root, which installs the helper of this node's build and restarts the node; until then this node makes no disk and offers no room for one, so it is given no order that names one";
+pub const HELPER_TOO_OLD: &str = "the disk helper made a disk without what this node mounts: it is older than this node. Install the helper of this node's build in its place, as root, and restart the node; until then this node makes no disk and offers no room for one, so it is given no order that names one";
 pub const NO_JOB_NETWORK: &str = "this node does not offer the network its placement named";
 pub const NETWORK_UNOPENED: &str = "the node could not open the order's network";
 pub const NO_JOB_LAND: &str = "this node does not land an order's results as its placement asked";
@@ -665,8 +665,8 @@ impl Node {
                     tracing::warn!(
                         latest = %latest,
                         build = %build,
-                        upgrade = %crate::releases::upgrade(Some(&releases)),
-                        "another build of best-peer-member is the latest released: upgrade by running the install command again, when the node is not rented, since the orders it runs end as stopped"
+                        upgrade = %crate::releases::UPGRADE,
+                        "another build of best-peer-member is the latest released: upgrade it when the node is not rented, since the orders it runs end as stopped"
                     );
                     told = Some(latest);
                 }
@@ -1627,8 +1627,8 @@ impl Node {
                 tracing::warn!(
                     wanted = %wanted,
                     build = %build,
-                    upgrade = %crate::releases::upgrade(self.settings.releases.as_deref()),
-                    "the node's account upgrades its nodes automatically, and this node's installer set up no upgrades in BEST_PEER_MEMBER_DATA: upgrade it by running the install command again, when the node is not rented, and later builds upgrade themselves"
+                    upgrade = %crate::releases::UPGRADE,
+                    "the node's account upgrades its nodes automatically, and this node's host set up no upgrades in BEST_PEER_MEMBER_DATA: upgrade it by hand, when the node is not rented"
                 );
                 upgrading.told = Some(wanted);
             }

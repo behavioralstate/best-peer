@@ -72,7 +72,7 @@ async fn a_node_whose_build_is_not_the_latest_released_says_so_once_per_release_
     assert!(log.contains(&format!("build={MINE}")), "{log}");
     assert!(log.contains("orders it runs end as stopped"), "{log}");
     assert!(
-        log.contains("the install command from BEST_PEER_MEMBER_RELEASES"),
+        log.contains(best_peer_member::releases::UPGRADE),
         "a place of the host's own is never named: {log}"
     );
     let address = fake.url.trim_start_matches("http://");
@@ -214,12 +214,8 @@ async fn latest_is_read_within_the_calls_bound_through_a_few_redirects_and_never
 }
 
 #[test]
-fn the_upgrade_named_is_the_install_command_again_and_never_the_place_it_installs_from() {
-    let named = best_peer_member::releases::upgrade(Some("https://releases.example/member"));
-    assert!(
-        named.contains("the install command from BEST_PEER_MEMBER_RELEASES"),
-        "{named}"
-    );
-    assert!(!named.contains("releases.example"), "{named}");
-    assert!(best_peer_member::releases::upgrade(None).contains("install command"));
+fn the_upgrade_named_is_a_binary_in_place_and_a_restart_never_a_place_to_install_from() {
+    let named = best_peer_member::releases::UPGRADE;
+    assert!(named.contains("systemctl restart best-peer-member"), "{named}");
+    assert!(!named.contains("://"), "{named}");
 }

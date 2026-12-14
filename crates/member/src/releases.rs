@@ -60,12 +60,4 @@ pub async fn latest(releases: &str, cleartext: Cleartext, bound: Duration) -> Re
     }
 }
 
-pub fn upgrade(releases: Option<&str>) -> String {
-    match releases {
-        Some(_) => {
-            "the install command from BEST_PEER_MEMBER_RELEASES, run as root with BEST_PEER_MEMBER_RELEASES given to sh"
-                .into()
-        }
-        None => "the install command the node was installed with, run again as root".into(),
-    }
-}
+pub const UPGRADE: &str = "a newer best-peer binary in place of this one, then systemctl restart best-peer-member";
