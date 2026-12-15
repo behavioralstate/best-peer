@@ -19,7 +19,11 @@ pub const HOST_KEEPS: u64 = 8 << 30;
 pub const DEFAULT_PULL_BOUND: Duration = Duration::from_secs(15 * 60);
 pub const DEFAULT_PULL_LONGEST: Duration = Duration::from_secs(6 * 3600);
 pub const DEFAULT_IMAGES_KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
-const NEVER_KEPT: [&str; 2] = ["BEST_PEER_MEMBER_NODE_KEY", "BEST_PEER_MEMBER_ONBOARDING_TOKEN"];
+const NEVER_KEPT: [&str; 3] = [
+    "BEST_PEER_MEMBER_NODE_KEY",
+    "BEST_PEER_MEMBER_ONBOARDING_TOKEN",
+    crate::own_store::STORE_SECRET,
+];
 
 #[derive(Clone)]
 pub struct Key(String);
@@ -108,6 +112,8 @@ pub struct Settings {
     pub log_bound_bytes: u64,
     pub registries: Option<Vec<String>>,
     pub door_registry: Option<String>,
+    pub own_store: Option<crate::own_store::OwnStore>,
+    store_secret: Option<Key>,
     pub runtimes: bool,
     pub update_check: bool,
     pub releases: Option<String>,
@@ -165,6 +171,7 @@ impl Settings {
     pub fn overlaid(&self, over: &settable::Values) -> Result<Self, String> {
         let mut settings = Self::parse(|name: &str| match name {
             "BEST_PEER_MEMBER_NODE_KEY" => Some(self.key.expose().to_string()),
+            crate::own_store::STORE_SECRET => self.store_secret.as_ref().map(|k| k.expose().to_string()),
             _ => over
                 .get(name)
                 .filter(|_| self.platform_sets(name))
@@ -336,6 +343,13 @@ impl Settings {
         let door_registry = set("BEST_PEER_MEMBER_DOOR_REGISTRY")
             .map(|r| door_registry(&r))
             .transpose()?;
+        let store_secret = set(crate::own_store::STORE_SECRET).map(Key::new);
+        let own_store = crate::own_store::OwnStore::from_settings(
+            set(crate::own_store::STORE).as_deref(),
+            set(crate::own_store::STORE_KEY_ID).as_deref(),
+            store_secret.as_ref().map(Key::expose),
+            cleartext,
+        )?;
         let registries = registries(
             &set("BEST_PEER_MEMBER_REGISTRIES").unwrap_or_else(|| crate::image::DEFAULT_REGISTRIES.join(",")),
             door_registry.as_deref(),
@@ -420,6 +434,8 @@ impl Settings {
             log_bound_bytes,
             registries,
             door_registry,
+            own_store,
+            store_secret,
             runtimes,
             update_check,
             releases,

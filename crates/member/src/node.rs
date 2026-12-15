@@ -83,6 +83,16 @@ pub const OUTPUT_REFUSED: &str = "the store refused its output";
 pub const DEFAULT_OUTPUT_SECONDS: u64 = 7200;
 pub const MOST_PARTS: u32 = 10_000;
 pub const PART_ATTEMPTS: usize = 3;
+
+/// Where an output's parts go: the door's store, each part's URL asked of the door, or the node's own, each signed by the node.
+enum Target<'a> {
+    Door,
+    Store {
+        store: &'a crate::own_store::OwnStore,
+        key: &'a str,
+        upload: &'a str,
+    },
+}
 pub const DRAINED_READINGS: u32 = 2;
 pub const IMAGE_UNREADABLE: &str =
     "its image is not an image reference: a registry, a path, a tag and a digest as Docker reads them";
@@ -2839,8 +2849,17 @@ impl Node {
             Err(_) => return self.fail_output(order, OUTPUT_LATE).await,
         };
         let deadline = self.left_of(since, begun.output_seconds.unwrap_or(DEFAULT_OUTPUT_SECONDS));
-        let sent = tokio::time::timeout_at(deadline, self.send_parts(order, &dir, disk_bytes, begun.part_bytes)).await;
-        let (parts, listing) = match sent {
+        if let Some(named) = begun.store.clone() {
+            return self
+                .upload_to_store(order, &dir, disk_bytes, begun.part_bytes, &named, deadline, started)
+                .await;
+        }
+        let sent = tokio::time::timeout_at(
+            deadline,
+            self.send_parts(order, &dir, disk_bytes, begun.part_bytes, &Target::Door),
+        )
+        .await;
+        let (parts, listing, _, _) = match sent {
             Ok(Ok(sent)) => sent,
             Ok(Err(reason)) => return self.fail_output(order, reason).await,
             Err(_) => return self.fail_output(order, OUTPUT_LATE).await,
@@ -2865,13 +2884,140 @@ impl Node {
         }
     }
 
+    /// The order's output written to the store its door named, which must be the node's own, under its prefix: the node opens the
+    /// multipart upload, signs and sends each part, completes it, and tells the door its size, its SHA-256 and its listing.
+    #[allow(clippy::too_many_arguments)]
+    async fn upload_to_store(
+        &self,
+        order: &str,
+        dir: &std::path::Path,
+        disk_bytes: u64,
+        part_bytes: u64,
+        named: &crate::platform::DoorStore,
+        deadline: tokio::time::Instant,
+        started: std::time::Instant,
+    ) {
+        let Some(store) = self
+            .settings
+            .own_store
+            .clone()
+            .filter(|s| s.is(&named.url, self.settings.cleartext) && s.holds(&named.key))
+        else {
+            tracing::warn!(%order, store = %named.url, "the door named a store, or a place in it, the node holds no key for: the output is not written");
+            return self.fail_output(order, crate::own_store::NOT_THIS_STORE).await;
+        };
+        let sent = tokio::time::timeout_at(
+            deadline,
+            self.send_to_store(order, dir, disk_bytes, part_bytes, &store, &named.key),
+        )
+        .await;
+        let (bytes, sha256, listing) = match sent {
+            Ok(Ok(sent)) => sent,
+            Ok(Err(reason)) => return self.fail_output(order, reason).await,
+            Err(_) => return self.fail_output(order, OUTPUT_LATE).await,
+        };
+        let seconds = started.elapsed().as_secs_f64().ceil() as u64;
+        let mut wait = self.tuning.retry_after;
+        loop {
+            let sent = self
+                .platform
+                .complete_job_output_in_store(order, bytes, &sha256, &listing.files, listing.truncated, seconds)
+                .await;
+            match sent {
+                Sent::Accepted => {
+                    return tracing::info!(%order, bytes, "the order's output is written to the node's own store")
+                }
+                other if other.again_later() && tokio::time::Instant::now() + wait < deadline => {
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(LONGEST_THROTTLE);
+                }
+                other => {
+                    return tracing::warn!(%order, why = %other, "the platform did not take the completion of the order's output")
+                }
+            }
+        }
+    }
+
+    async fn send_to_store(
+        &self,
+        order: &str,
+        dir: &std::path::Path,
+        disk_bytes: u64,
+        part_bytes: u64,
+        store: &crate::own_store::OwnStore,
+        key: &str,
+    ) -> Result<(u64, String, crate::storage::Listing), &'static str> {
+        let now = time::OffsetDateTime::now_utc;
+        let opened = self
+            .storage
+            .call(
+                reqwest::Method::POST,
+                &store.presign("POST", key, &[("uploads", "")], now()),
+                None,
+            )
+            .await;
+        let upload = match opened {
+            Ok((200, body)) => match crate::own_store::upload_id(&body) {
+                Some(upload) => upload,
+                None => {
+                    tracing::warn!(%order, "the node's own store named no upload for the order's output");
+                    return Err(OUTPUT_REFUSED);
+                }
+            },
+            Ok((status, _)) => {
+                tracing::warn!(%order, status, "the node's own store refused to open an upload for the order's output");
+                return Err(OUTPUT_REFUSED);
+            }
+            Err(why) => {
+                tracing::warn!(%order, %why, "the node's own store could not be reached for the order's output");
+                return Err(OUTPUT_REFUSED);
+            }
+        };
+        let target = Target::Store {
+            store,
+            key,
+            upload: &upload,
+        };
+        let sent = self.send_parts(order, dir, disk_bytes, part_bytes, &target).await;
+        let done = match sent {
+            Ok((parts, listing, bytes, sha256)) => {
+                let closing = store.presign("POST", key, &[("uploadId", &upload)], now());
+                match self
+                    .storage
+                    .call(
+                        reqwest::Method::POST,
+                        &closing,
+                        Some(crate::own_store::completion(&parts)),
+                    )
+                    .await
+                {
+                    Ok((200, body)) if !body.contains("<Error>") => return Ok((bytes, sha256, listing)),
+                    Ok((status, _)) => {
+                        tracing::warn!(%order, status, "the node's own store did not complete the order's output")
+                    }
+                    Err(why) => {
+                        tracing::warn!(%order, %why, "the node's own store could not be reached to complete the order's output")
+                    }
+                }
+                Err(OUTPUT_REFUSED)
+            }
+            Err(reason) => Err(reason),
+        };
+        let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
+        if let Err(why) = self.storage.call(reqwest::Method::DELETE, &abort, None).await {
+            tracing::warn!(%order, %why, "the unfinished upload of the order's output could not be aborted in the node's own store");
+        }
+        done
+    }
+
     async fn send_parts(
         &self,
         order: &str,
         dir: &std::path::Path,
         disk_bytes: u64,
         part_bytes: u64,
-    ) -> Result<(Vec<(u32, String)>, crate::storage::Listing), &'static str> {
+        target: &Target<'_>,
+    ) -> Result<(Vec<(u32, String)>, crate::storage::Listing, u64, String), &'static str> {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
         let size = usize::try_from(part_bytes).unwrap_or(usize::MAX);
         if let Err(e) = self.runtime.release(order).await {
@@ -2889,19 +3035,26 @@ impl Node {
         };
         let mut parts: Vec<(u32, String)> = Vec::new();
         let mut total = 0u64;
+        let mut hash = <sha2::Sha256 as sha2::Digest>::new();
         while let Some(part) = rx.recv().await {
             total += part.len() as u64;
+            sha2::Digest::update(&mut hash, &part);
             let number = parts.len() as u32 + 1;
             if total > disk_bytes || number > MOST_PARTS {
                 drop(rx);
                 let _ = packing.await;
                 return Err(OUTPUT_LARGER);
             }
-            let etag = self.put_part(order, number, bytes::Bytes::from(part)).await?;
+            let etag = self.put_part(order, number, bytes::Bytes::from(part), target).await?;
             parts.push((number, etag));
         }
         match packing.await {
-            Ok(Ok(listing)) => Ok((parts, listing)),
+            Ok(Ok(listing)) => Ok((
+                parts,
+                listing,
+                total,
+                crate::own_store::hex(&sha2::Digest::finalize(hash)),
+            )),
             Ok(Err(e)) => {
                 tracing::warn!(%order, error = %e, "the order's output could not be packed");
                 Err(OUTPUT_REFUSED)
@@ -2913,15 +3066,29 @@ impl Node {
         }
     }
 
-    async fn put_part(&self, order: &str, number: u32, part: bytes::Bytes) -> Result<String, &'static str> {
+    async fn put_part(
+        &self,
+        order: &str,
+        number: u32,
+        part: bytes::Bytes,
+        target: &Target<'_>,
+    ) -> Result<String, &'static str> {
         for attempt in 1..=PART_ATTEMPTS {
-            let url = match self.platform.job_output_part(order, number).await {
-                Ok(url) => url,
-                Err(why) => {
-                    tracing::warn!(%order, number, attempt, %why, "the platform gave no url for a part of the order's output");
-                    tokio::time::sleep(self.tuning.retry_after).await;
-                    continue;
-                }
+            let url = match target {
+                Target::Store { store, key, upload } => store.presign(
+                    "PUT",
+                    key,
+                    &[("partNumber", &number.to_string()), ("uploadId", upload)],
+                    time::OffsetDateTime::now_utc(),
+                ),
+                Target::Door => match self.platform.job_output_part(order, number).await {
+                    Ok(url) => url,
+                    Err(why) => {
+                        tracing::warn!(%order, number, attempt, %why, "the platform gave no url for a part of the order's output");
+                        tokio::time::sleep(self.tuning.retry_after).await;
+                        continue;
+                    }
+                },
             };
             match self.storage.put(&url, part.clone()).await {
                 Ok(etag) => return Ok(etag),

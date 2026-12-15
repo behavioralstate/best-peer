@@ -66,6 +66,11 @@ struct Inner {
     put_failures: usize,
     puts_hang: bool,
     store_keys: Vec<Option<String>>,
+    own_store: Option<(String, String)>,
+    own_log: Vec<String>,
+    own_parts: std::collections::BTreeMap<u32, Vec<u8>>,
+    own_completed: Option<String>,
+    own_queries: Vec<String>,
     latest: Option<(u16, String)>,
     latest_asked: usize,
     latest_hangs: bool,
@@ -101,6 +106,7 @@ impl FakePlatform {
             .route("/store/get/{*key}", get(store_get))
             .route("/store/put/{part}", axum::routing::put(store_put))
             .route("/store/land/{upload}", axum::routing::put(store_land))
+            .route("/team/{*key}", axum::routing::any(own_store))
             .route("/api/best/auth/node-onboarding", post(onboarding))
             .route("/elsewhere", post(elsewhere).get(elsewhere))
             .route("/releases/latest", get(releases_latest))
@@ -272,6 +278,33 @@ impl FakePlatform {
 
     pub fn landed(&self, name: &str) -> Option<Vec<u8>> {
         self.inner.lock().unwrap().landed.get(name).cloned()
+    }
+
+    pub fn answer_outputs_in_own_store(&self, store: &str, key: &str) {
+        self.inner.lock().unwrap().own_store = Some((store.to_string(), key.to_string()));
+    }
+
+    pub fn own_log(&self) -> Vec<String> {
+        self.inner.lock().unwrap().own_log.clone()
+    }
+
+    pub fn own_queries(&self) -> Vec<String> {
+        self.inner.lock().unwrap().own_queries.clone()
+    }
+
+    pub fn own_uploaded(&self) -> Vec<u8> {
+        self.inner
+            .lock()
+            .unwrap()
+            .own_parts
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+            .concat()
+    }
+
+    pub fn own_completed(&self) -> Option<String> {
+        self.inner.lock().unwrap().own_completed.clone()
     }
 
     pub fn store_log(&self) -> Vec<String> {
@@ -446,6 +479,9 @@ async fn command(
         "BeginJobOutput" => {
             let i = inner.lock().unwrap();
             let mut said = serde_json::json!({ "upload": "upload-1", "part_bytes": i.part_bytes });
+            if let Some((store, key)) = &i.own_store {
+                said = serde_json::json!({ "store": { "url": store, "key": key }, "part_bytes": i.part_bytes });
+            }
             if let Some(seconds) = i.output_seconds {
                 said["output_seconds"] = serde_json::json!(seconds);
             }
@@ -546,6 +582,65 @@ async fn store_put(
     i.store_log.push(format!("put:{part}"));
     i.parts.insert(part, body.to_vec());
     ([("etag", format!("\"etag-{part}\""))], StatusCode::OK).into_response()
+}
+
+async fn own_store(
+    State(inner): State<Arc<Mutex<Inner>>>,
+    method: axum::http::Method,
+    Path(key): Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let query = query.unwrap_or_default();
+    let has = |name: &str| {
+        query
+            .split('&')
+            .any(|p| p == name || p.starts_with(&format!("{name}=")))
+    };
+    let value = |name: &str| {
+        query
+            .split('&')
+            .find_map(|p| p.strip_prefix(&format!("{name}=")))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let mut i = inner.lock().unwrap();
+    i.store_keys.push(header(&headers, "x-api-key"));
+    i.own_queries.push(query.clone());
+    if !has("X-Amz-Signature") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match method.as_str() {
+        "POST" if has("uploads") => {
+            i.own_log.push(format!("open:{key}"));
+            (
+                StatusCode::OK,
+                "<InitiateMultipartUploadResult><Bucket>team</Bucket><Key>k</Key><UploadId>up-1</UploadId></InitiateMultipartUploadResult>",
+            )
+                .into_response()
+        }
+        "PUT" if value("uploadId") == "up-1" => {
+            let part: u32 = value("partNumber").parse().unwrap_or(0);
+            i.own_log.push(format!("put:{part}"));
+            i.own_parts.insert(part, body.to_vec());
+            ([("etag", format!("\"own-{part}\""))], StatusCode::OK).into_response()
+        }
+        "POST" if value("uploadId") == "up-1" => {
+            i.own_log.push(format!("complete:{key}"));
+            i.own_completed = Some(String::from_utf8_lossy(&body).to_string());
+            (
+                StatusCode::OK,
+                "<CompleteMultipartUploadResult><ETag>\"x\"</ETag></CompleteMultipartUploadResult>",
+            )
+                .into_response()
+        }
+        "DELETE" => {
+            i.own_log.push(format!("abort:{key}"));
+            StatusCode::NO_CONTENT.into_response()
+        }
+        _ => StatusCode::BAD_REQUEST.into_response(),
+    }
 }
 
 async fn store_land(State(inner): State<Arc<Mutex<Inner>>>, Path(name): Path<String>, body: Bytes) -> Response {

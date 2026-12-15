@@ -67,6 +67,14 @@ pub struct Begun {
     pub upload: String,
     pub part_bytes: u64,
     pub output_seconds: Option<u64>,
+    pub store: Option<DoorStore>,
+}
+
+/// The store the door names for an order's output, which the node writes to itself with a key it holds, and where in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoorStore {
+    pub url: String,
+    pub key: String,
 }
 
 #[derive(Clone)]
@@ -314,11 +322,27 @@ impl Platform {
             .await
         {
             (Sent::Accepted, Some(body)) => {
-                match (body["answer"]["upload"].as_str(), body["answer"]["part_bytes"].as_u64()) {
+                let answer = &body["answer"];
+                let output_seconds = answer["output_seconds"].as_u64().filter(|s| *s > 0);
+                let store = match (answer["store"]["url"].as_str(), answer["store"]["key"].as_str()) {
+                    (Some(url), Some(key)) if !url.is_empty() && !key.is_empty() => Some(DoorStore {
+                        url: url.to_string(),
+                        key: key.to_string(),
+                    }),
+                    _ => None,
+                };
+                match (answer["upload"].as_str(), answer["part_bytes"].as_u64()) {
+                    (_, Some(part_bytes)) if store.is_some() && part_bytes > 0 => Ok(Begun {
+                        upload: String::new(),
+                        part_bytes,
+                        output_seconds,
+                        store,
+                    }),
                     (Some(upload), Some(part_bytes)) if !upload.is_empty() && part_bytes > 0 => Ok(Begun {
                         upload: upload.to_string(),
                         part_bytes,
-                        output_seconds: body["answer"]["output_seconds"].as_u64().filter(|s| *s > 0),
+                        output_seconds,
+                        store: None,
                     }),
                     _ => Err(Sent::Unanswered(
                         "the platform's upload for the output named no upload or no part size".into(),
@@ -384,6 +408,33 @@ impl Platform {
             "Node": self.node,
             "Order": order,
             "Parts": parts.iter().map(|(n, etag)| json!({ "Number": n, "ETag": etag })).collect::<Vec<_>>(),
+            "Files": files
+                .iter()
+                .map(|(p, b, o)| json!({ "Path": p, "Bytes": b, "Offset": o }))
+                .collect::<Vec<_>>(),
+            "FilesTruncated": truncated,
+            "Seconds": seconds,
+        });
+        self.command("complete-job-output", "CompleteJobOutput", data).await
+    }
+
+    /// An output the node wrote to the store its door named, told by its size, its SHA-256 and its listing.
+    pub async fn complete_job_output_in_store(
+        &self,
+        order: &str,
+        bytes: u64,
+        sha256: &str,
+        files: &[(String, u64, u64)],
+        truncated: bool,
+        seconds: u64,
+    ) -> Sent {
+        let data = json!({
+            "TenantId": self.account,
+            "Node": self.node,
+            "Order": order,
+            "Store": "own",
+            "Bytes": bytes,
+            "Sha256": sha256,
             "Files": files
                 .iter()
                 .map(|(p, b, o)| json!({ "Path": p, "Bytes": b, "Offset": o }))

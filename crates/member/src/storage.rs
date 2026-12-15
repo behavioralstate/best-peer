@@ -476,6 +476,36 @@ impl Storage {
         Ok(read)
     }
 
+    /// A POST or DELETE to a store with a signed URL: its status and its body, read up to 64 KiB.
+    pub async fn call(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<String>,
+    ) -> Result<(u16, String), String> {
+        if !self.cleartext.allows(url) {
+            return Err(
+                "the store's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
+            );
+        }
+        let mut request = self.client.request(method, url);
+        if let Some(body) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/xml")
+                .body(body);
+        }
+        let response = tokio::time::timeout(self.stall, request.send())
+            .await
+            .map_err(|_| "the store did not answer".to_string())?
+            .map_err(|e| format!("the store could not be reached: {}", e.without_url()))?;
+        let status = response.status().as_u16();
+        let text = tokio::time::timeout(self.stall, response.text())
+            .await
+            .map_err(|_| "the store did not finish its answer".to_string())?
+            .unwrap_or_default();
+        Ok((status, text.chars().take(64 * 1024).collect()))
+    }
+
     pub async fn put(&self, url: &str, part: bytes::Bytes) -> Result<String, String> {
         if !self.cleartext.allows(url) {
             return Err(

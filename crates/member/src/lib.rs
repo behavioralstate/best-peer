@@ -11,6 +11,7 @@ pub mod logs;
 pub mod node;
 pub mod node_logs;
 pub mod onboarding;
+pub mod own_store;
 pub mod platform;
 pub mod proxy;
 pub mod readings;

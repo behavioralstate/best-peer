@@ -72,8 +72,12 @@ impl Up {
     ) -> Self {
         let fake = FakePlatform::start().await;
         before(&fake);
+        let extra: Vec<(&str, String)> = extra
+            .iter()
+            .map(|(k, v)| (*k, v.replace("{door}", &fake.url)))
+            .collect();
         let mut vars = vec![("BEST_PEER_MEMBER_DATA", data.as_str())];
-        vars.extend_from_slice(extra);
+        vars.extend(extra.iter().map(|(k, v)| (*k, v.as_str())));
         let node = Node::new(settings(&fake.url, &vars), Arc::new(card()), runtime, tuning)
             .await
             .unwrap();
@@ -593,6 +597,99 @@ async fn after_the_exit_the_regular_files_of_the_output_are_packed_uploaded_and_
         "the record goes once the output is stored"
     );
     assert!(eventually(|| !up.engine.disk_of("order-1").exists()).await);
+    up.stop().await;
+}
+
+async fn up_with_own_store(store: &str) -> Up {
+    let engine = Arc::new(engine());
+    let runtime: Arc<dyn Runtime> = engine.clone();
+    Up::configured(
+        engine,
+        runtime,
+        data_dir(),
+        &[
+            ("BEST_PEER_MEMBER_STORE", store),
+            ("BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID", "AKIDTEAM"),
+            ("BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY", "team-secret-never-sent"),
+        ],
+        |_| {},
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the_node_and_told_with_its_size_and_hash()
+{
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let complete = up.until_received("CompleteJobOutput").await;
+    assert_eq!(complete["Store"], "own");
+    assert!(complete.get("Parts").is_none(), "{complete}");
+    let written = up.fake.own_uploaded();
+    assert_eq!(complete["Bytes"], written.len() as u64);
+    assert_eq!(
+        complete["Sha256"],
+        best_peer_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&written))
+    );
+    assert_eq!(
+        complete["Files"],
+        json!([{ "Path": "model.bin", "Bytes": 7, "Offset": 512 }])
+    );
+    assert_eq!(
+        archive_files(&written),
+        vec![("model.bin".to_string(), b"weights".to_vec())]
+    );
+    assert_eq!(
+        up.fake.own_log(),
+        vec![
+            "open:runs/orders/order-1/output.tar".to_string(),
+            "put:1".to_string(),
+            "complete:runs/orders/order-1/output.tar".to_string()
+        ]
+    );
+    assert!(up.fake.own_completed().unwrap().contains("<ETag>\"own-1\"</ETag>"));
+    assert!(up.fake.store_log().is_empty(), "nothing goes to the door's storage");
+    assert!(up
+        .fake
+        .own_queries()
+        .iter()
+        .all(|q| q.contains("AKIDTEAM") && !q.contains("team-secret-never-sent")));
+    assert!(
+        up.fake.store_keys().iter().all(Option::is_none),
+        "the node's key never goes to the store"
+    );
+    assert!(
+        !serde_json::to_string(&up.fake.received("CompleteJobOutput")[0].envelope)
+            .unwrap()
+            .contains("team-secret-never-sent")
+    );
+    assert!(up.fake.received("FailJobOutput").is_empty());
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_output_the_door_sends_to_a_store_the_node_holds_no_key_for_fails_and_nothing_is_written() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/other?region=us-east-1", up.fake.url),
+        "other/orders/order-1/output.tar",
+    );
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(
+        failed["Reason"],
+        "the node holds no key for the store its door named for the output"
+    );
+    assert!(up.fake.own_log().is_empty());
+    assert!(up.fake.received("CompleteJobOutput").is_empty());
     up.stop().await;
 }
 
