@@ -83,6 +83,8 @@ pub const OUTPUT_REFUSED: &str = "the store refused its output";
 pub const DEFAULT_OUTPUT_SECONDS: u64 = 7200;
 pub const MOST_PARTS: u32 = 10_000;
 pub const PART_ATTEMPTS: usize = 3;
+/// How long the abort of an unfinished upload in the node's own store may hold up telling the door the output failed.
+pub const ABORT_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Where an output's parts go: the door's store, each part's URL asked of the door, or the node's own, each signed by the node.
 enum Target<'a> {
@@ -2948,19 +2950,15 @@ impl Node {
         deadline: tokio::time::Instant,
     ) -> Result<(u64, String, crate::storage::Listing), &'static str> {
         let now = time::OffsetDateTime::now_utc;
-        let opened = tokio::time::timeout_at(
-            deadline,
-            self.storage.call(
+        let opened = self
+            .storage
+            .call(
                 reqwest::Method::POST,
                 &store.presign("POST", key, &[("uploads", "")], now()),
                 None,
                 None,
-            ),
-        )
-        .await;
-        let Ok(opened) = opened else {
-            return Err(OUTPUT_LATE);
-        };
+            )
+            .await;
         let upload = match opened {
             Ok((200, body)) => match crate::own_store::upload_id(&body) {
                 Some(upload) => upload,
@@ -2983,8 +2981,11 @@ impl Node {
             key,
             upload: &upload,
         };
-        let sent =
-            tokio::time::timeout_at(deadline, self.send_parts(order, dir, disk_bytes, part_bytes, &target)).await;
+        let sent = if tokio::time::Instant::now() < deadline {
+            tokio::time::timeout_at(deadline, self.send_parts(order, dir, disk_bytes, part_bytes, &target)).await
+        } else {
+            Ok(Err(OUTPUT_LATE))
+        };
         let done = match sent {
             Err(_) => Err(OUTPUT_LATE),
             Ok(Err(reason)) => Err(reason),
@@ -3013,7 +3014,12 @@ impl Node {
             }
         };
         let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
-        if let Err(why) = self.storage.call(reqwest::Method::DELETE, &abort, None, None).await {
+        let aborted = tokio::time::timeout(
+            ABORT_WITHIN,
+            self.storage.call(reqwest::Method::DELETE, &abort, None, None),
+        )
+        .await;
+        if let Some(why) = aborted.map_or_else(|_| Some("the store did not answer".to_string()), Result::err) {
             tracing::warn!(%order, %why, "the unfinished upload of the order's output could not be aborted in the node's own store");
         }
         done

@@ -495,12 +495,13 @@ impl Storage {
                 .header(reqwest::header::CONTENT_TYPE, "application/xml")
                 .body(body);
         }
-        let response = tokio::time::timeout(self.stall, request.send())
+        let within = answered_within.unwrap_or(self.stall).max(self.stall);
+        let response = tokio::time::timeout(within, request.send())
             .await
             .map_err(|_| "the store did not answer".to_string())?
             .map_err(|e| format!("the store could not be reached: {}", e.without_url()))?;
         let status = response.status().as_u16();
-        let text = tokio::time::timeout(answered_within.unwrap_or(self.stall).max(self.stall), response.text())
+        let text = tokio::time::timeout(within, response.text())
             .await
             .map_err(|_| "the store did not finish its answer".to_string())?
             .unwrap_or_default();

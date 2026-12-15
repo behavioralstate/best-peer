@@ -674,6 +674,43 @@ async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the
 }
 
 #[tokio::test]
+async fn parts_to_the_teams_store_are_at_least_five_mib_whatever_the_door_answers() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.set_part_bytes(1024);
+    let container = up.run("order-1", 16 << 20).await;
+    write_output(&up, &container, &[("model.bin", &noise(6 << 20))]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let complete = up.until_received("CompleteJobOutput").await;
+    let sizes = up.fake.own_part_sizes();
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert_eq!(sizes[0], 5 << 20);
+    assert_eq!(complete["Bytes"], sizes.iter().sum::<usize>() as u64);
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_completion_the_teams_store_answers_slower_than_a_stall_is_still_taken_within_the_window() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.delay_own_completion(Duration::from_secs(4));
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let complete = up.until_received("CompleteJobOutput").await;
+    assert_eq!(complete["Store"], "own");
+    assert!(up.fake.received("FailJobOutput").is_empty());
+    assert!(!up.fake.own_log().iter().any(|l| l.starts_with("abort:")));
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn a_part_the_teams_store_keeps_refusing_fails_the_output_and_its_upload_is_aborted() {
     let up = up_with_own_store("{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(

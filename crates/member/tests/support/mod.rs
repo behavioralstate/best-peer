@@ -72,6 +72,7 @@ struct Inner {
     own_completed: Option<String>,
     own_queries: Vec<String>,
     own_put_failures: usize,
+    own_complete_delay: Option<std::time::Duration>,
     own_puts_hang: bool,
     latest: Option<(u16, String)>,
     latest_asked: usize,
@@ -108,7 +109,10 @@ impl FakePlatform {
             .route("/store/get/{*key}", get(store_get))
             .route("/store/put/{part}", axum::routing::put(store_put))
             .route("/store/land/{upload}", axum::routing::put(store_land))
-            .route("/team/{*key}", axum::routing::any(own_store))
+            .route(
+                "/team/{*key}",
+                axum::routing::any(own_store).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+            )
             .route("/api/best/auth/node-onboarding", post(onboarding))
             .route("/elsewhere", post(elsewhere).get(elsewhere))
             .route("/releases/latest", get(releases_latest))
@@ -288,6 +292,14 @@ impl FakePlatform {
 
     pub fn fail_own_puts(&self, times: usize) {
         self.inner.lock().unwrap().own_put_failures = times;
+    }
+
+    pub fn delay_own_completion(&self, by: std::time::Duration) {
+        self.inner.lock().unwrap().own_complete_delay = Some(by);
+    }
+
+    pub fn own_part_sizes(&self) -> Vec<usize> {
+        self.inner.lock().unwrap().own_parts.values().map(Vec::len).collect()
     }
 
     pub fn hang_own_puts(&self) {
@@ -618,6 +630,12 @@ async fn own_store(
     let hang = method == axum::http::Method::PUT && inner.lock().unwrap().own_puts_hang;
     if hang {
         std::future::pending::<()>().await;
+    }
+    let delay = (method == axum::http::Method::POST && !has("uploads"))
+        .then(|| inner.lock().unwrap().own_complete_delay)
+        .flatten();
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
     }
     let mut i = inner.lock().unwrap();
     i.store_keys.push(header(&headers, "x-api-key"));
