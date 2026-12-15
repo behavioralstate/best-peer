@@ -75,6 +75,7 @@ struct Inner {
     own_complete_delay: Option<std::time::Duration>,
     own_open_delay: Option<std::time::Duration>,
     own_aborts_hang: bool,
+    own_completion_cut: bool,
     own_puts_hang: bool,
     latest: Option<(u16, String)>,
     latest_asked: usize,
@@ -302,6 +303,10 @@ impl FakePlatform {
 
     pub fn delay_own_open(&self, by: std::time::Duration) {
         self.inner.lock().unwrap().own_open_delay = Some(by);
+    }
+
+    pub fn cut_own_completion(&self) {
+        self.inner.lock().unwrap().own_completion_cut = true;
     }
 
     pub fn hang_own_aborts(&self) {
@@ -683,6 +688,18 @@ async fn own_store(
             i.own_log.push(format!("put:{part}"));
             i.own_parts.insert(part, body.to_vec());
             ([("etag", format!("\"own-{part}\""))], StatusCode::OK).into_response()
+        }
+        "POST" if value("uploadId") == "up-1" && i.own_completion_cut => {
+            i.own_log.push(format!("cut:{key}"));
+            let cut: Vec<Result<bytes::Bytes, std::io::Error>> = vec![
+                Ok(bytes::Bytes::from_static(b"<CompleteMultipart")),
+                Err(std::io::Error::other("cut")),
+            ];
+            (
+                StatusCode::OK,
+                axum::body::Body::from_stream(futures::stream::iter(cut)),
+            )
+                .into_response()
         }
         "POST" if value("uploadId") == "up-1" => {
             i.own_log.push(format!("complete:{key}"));

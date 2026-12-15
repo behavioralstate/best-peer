@@ -735,6 +735,49 @@ async fn an_upload_the_teams_store_opens_after_the_window_ended_is_aborted_and_t
 }
 
 #[tokio::test]
+async fn an_open_the_teams_store_does_not_answer_before_the_window_ends_is_late_and_nothing_is_aborted() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.set_output_seconds(1);
+    up.fake.delay_own_open(Duration::from_secs(4));
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_LATE);
+    assert!(
+        !up.fake.own_log().iter().any(|l| l.starts_with("abort")),
+        "{:?}",
+        up.fake.own_log()
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_completion_the_teams_store_cuts_short_is_not_taken_and_the_upload_is_aborted() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.cut_own_completion();
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_REFUSED);
+    assert!(up.fake.received("CompleteJobOutput").is_empty());
+    assert_eq!(
+        up.fake.own_log().last().map(String::as_str),
+        Some("abort:runs/orders/order-1/output.tar")
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn an_abort_the_teams_store_never_answers_does_not_hold_up_the_failure() {
     let up = up_with_own_store("{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(

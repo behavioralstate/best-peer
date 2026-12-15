@@ -3014,7 +3014,11 @@ impl Node {
                         tracing::warn!(%order, %why, "the node's own store could not be reached to complete the order's output")
                     }
                 }
-                Err(OUTPUT_REFUSED)
+                Err(if tokio::time::Instant::now() < deadline {
+                    OUTPUT_REFUSED
+                } else {
+                    OUTPUT_LATE
+                })
             }
         };
         let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
@@ -3023,7 +3027,13 @@ impl Node {
             self.storage.call(reqwest::Method::DELETE, &abort, None, None),
         )
         .await;
-        if let Some(why) = aborted.map_or_else(|_| Some("the store did not answer".to_string()), Result::err) {
+        let unaborted = match aborted {
+            Err(_) => Some("the store did not answer".to_string()),
+            Ok(Err(why)) => Some(why),
+            Ok(Ok((status, _))) if !(200..300).contains(&status) => Some(format!("the store answered {status}")),
+            Ok(Ok(_)) => None,
+        };
+        if let Some(why) = unaborted {
             tracing::warn!(%order, %why, "the unfinished upload of the order's output could not be aborted in the node's own store");
         }
         done
