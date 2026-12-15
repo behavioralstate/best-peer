@@ -101,12 +101,28 @@ best-peer or anything else on the same engine is left alone.
 
 ## Install and upgrade
 
-`best-peer member` is in the `best-peer` binary, which a host takes from a release or builds; it is then set up as
-[Run as a service](#run-as-a-service) says, with best-peer's disk helper installed as [the workspace's
-README](../../README.md#run-as-a-service-with-the-disk-helper) says. An upgrade is a newer `best-peer` binary in its
-place and `systemctl restart best-peer-member`, so the orders it was running end as stopped: do it when the node is
-not rented. A node checks for a newer build only when `BEST_PEER_MEMBER_RELEASES` names where its builds are
-released ([Settings](#settings)); unset, as it is by default, it makes no check.
+On a Linux x86_64 host with Docker, as root:
+
+```bash
+curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download/install-member.sh | sudo sh
+```
+
+[`install-member.sh`](../../packaging/install-member.sh), published with every release, does what [Run as a
+service](#run-as-a-service) says and installs best-peer's disk helper as [the workspace's
+README](../../README.md#run-as-a-service-with-the-disk-helper) says, from the latest release's Linux archive. It
+checks the archive, `latest` and itself against the release's `SHA256SUMS` before it changes anything, keeps
+`/etc/best-peer-member/env` when it is there (a door's startup script writes it first, then runs the installer), and
+makes one with `BEST_PEER_MEMBER_RELEASES` set to where it read the release when it is not. It also sets up the root
+side of [upgrades on their own](#upgrades-on-their-own): the `upgrade` directory, `/usr/local/lib/best-peer-member/upgrade`
+and `best-peer-member-upgrade.path`. Run again, it upgrades the host to the latest release; `--build <sha>` installs
+only when that build is the latest. `latest`, beside the archives, names a release's build: the commit
+`best-peer member` says it runs, which is what a door names as `wanted_build`.
+
+A host may also take the binary from a release, or build it, and set it up by hand as [Run as a
+service](#run-as-a-service) says. An upgrade is then a newer `best-peer` binary in its place and `systemctl restart
+best-peer-member`, so the orders it was running end as stopped: do it when the node is not rented. A node checks for
+a newer build only when `BEST_PEER_MEMBER_RELEASES` names where its builds are released ([Settings](#settings));
+unset, as it is when set up by hand, it makes no check.
 
 ### Upgrades on their own
 
@@ -116,7 +132,8 @@ automatic account, drains: its readings say `Draining`, so the door places no or
 to their end. Once two readings have said so, and it runs no order, holds no record of one and has no fact or output
 left to send, it asks its installer for the build by writing `wanted`, the build's sha, in the `upgrade` directory of
 `BEST_PEER_MEMBER_DATA`, which the installer made. The node never holds root, never runs the installer and never
-checks a signature. Root's side installs the build only when it verifies, writes `pending` before it installs, and
+checks a checksum. Root's side (`install-member.sh`'s) installs the build only when it is the latest released and its
+installer matches the release's `SHA256SUMS`, writes `pending` before it installs, and
 puts the build back when the node, up on it, has not written `accepted` in time; a build it does not install is
 answered in `refused`, and the node then stops draining, takes orders again and asks again after its bound (20
 minutes). The last build root put back goes with every reading (`FailedBuild`). That side is whatever installed the

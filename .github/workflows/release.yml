@@ -126,6 +126,7 @@ jobs:
           said=$("$bin" --version)
           [[ "$said" == "best-peer ${{ needs.check.outputs.version }}" ]] || { echo "::error::the binary says '$said'"; exit 1; }
           if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu ]]; then
+            grep -q "$GITHUB_SHA" "$bin" || { echo "::error::the binary does not carry its build, $GITHUB_SHA"; exit 1; }
             said=$(target/${{ matrix.target }}/release/best-peer-disk --version)
             [[ "$said" == "best-peer-disk ${{ needs.check.outputs.version }}" ]] || { echo "::error::the disk helper says '$said'"; exit 1; }
           fi
@@ -141,7 +142,7 @@ jobs:
           else
             cp target/${{ matrix.target }}/release/best-peer "dist/$ALIAS/"
             if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu ]]; then
-              cp target/${{ matrix.target }}/release/best-peer-disk packaging/best-peer-disk.socket packaging/best-peer-disk@.service "dist/$ALIAS/"
+              cp target/${{ matrix.target }}/release/best-peer-disk packaging/best-peer-disk.socket packaging/best-peer-disk@.service crates/member/packaging/best-peer-member.service "dist/$ALIAS/"
             fi
             tar -C dist -czf "dist/$NAME.tar.gz" "$ALIAS"
           fi
@@ -175,12 +176,16 @@ jobs:
       - name: Checksums
         run: |
           set -euo pipefail
+          printf '%s\n' "$GITHUB_SHA" > dist/latest
+          install -m 0755 packaging/install-member.sh dist/install-member.sh
           cd dist
-          sha256sum best-peer-* > SHA256SUMS
+          sha256sum best-peer-* latest install-member.sh > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist/best-peer-*
+          subject-path: |
+            dist/best-peer-*
+            dist/install-member.sh
       - name: Release notes, from the release commit's message and the commits since the previous release
         id: notes
         run: |
@@ -216,6 +221,8 @@ jobs:
             echo "| Windows x86_64 | \`best-peer-$version-x86_64-pc-windows-msvc.zip\` | \`best-peer-x86_64-pc-windows-msvc.zip\` |"
             echo "| macOS Apple silicon | \`best-peer-$version-aarch64-apple-darwin.tar.gz\` | \`best-peer-aarch64-apple-darwin.tar.gz\` |"
             echo
+            echo "A GPU host joins a door as a member with \`install-member.sh\`, run as root, which installs the Linux archive's binary, disk helper and units and the root side of the member's upgrades, each checked against \`SHA256SUMS\`: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install-member.sh | sudo sh\`. \`latest\` names this release's build, the commit \`best-peer member\` says it runs."
+            echo
             echo "Every archive carries a build provenance attestation: \`gh attestation verify <archive> --repo ${GITHUB_REPOSITORY}\`."
           } > notes.md
           cat notes.md
@@ -226,6 +233,8 @@ jobs:
           files: |
             dist/best-peer-*
             dist/SHA256SUMS
+            dist/latest
+            dist/install-member.sh
           fail_on_unmatched_files: true
           prerelease: ${{ contains(needs.check.outputs.version, '-') }}
           make_latest: ${{ !contains(needs.check.outputs.version, '-') }}
