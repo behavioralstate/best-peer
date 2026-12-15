@@ -109,13 +109,19 @@ curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download
 
 [`install-member.sh`](../../packaging/install-member.sh), published with every release, does what [Run as a
 service](#run-as-a-service) says and installs best-peer's disk helper as [the workspace's
-README](../../README.md#run-as-a-service-with-the-disk-helper) says, from the latest release's Linux archive. It
-checks the archive, `latest` and itself against the release's `SHA256SUMS` before it changes anything, keeps
-`/etc/best-peer-member/env` when it is there (a door's startup script writes it first, then runs the installer), and
-makes one with `BEST_PEER_MEMBER_RELEASES` set to where it read the release when it is not. It also sets up the root
-side of [upgrades on their own](#upgrades-on-their-own): the `upgrade` directory, `/usr/local/lib/best-peer-member/upgrade`
-and `best-peer-member-upgrade.path`. Run again, it upgrades the host to the latest release; `--build <sha>` installs
-only when that build is the latest. `latest`, beside the archives, names a release's build: the commit
+README](../../README.md#run-as-a-service-with-the-disk-helper) says, from the latest release's Linux archive (loading
+the `loop` module when the host has not). Before it changes anything it checks the archive and `latest` against the
+release's `SHA256SUMS`, and that the release carries an `install-member.sh` that matches them, the one its upgrades run;
+the copy piped into `sh` is not checked, so take it from the release. It keeps `/etc/best-peer-member/env` when it is
+there (a door's startup script writes it first, then runs the installer) and makes one with `BEST_PEER_MEMBER_RELEASES`
+set to where it read the release when it is not; an env whose `BEST_PEER_MEMBER_DATA` is not `/var/lib/best-peer-member`
+is warned of, since the upgrades answer the node there alone. It also sets up the root side of [upgrades on their
+own](#upgrades-on-their-own): the `upgrade` directory, `/usr/local/lib/best-peer-member/upgrade` and
+`best-peer-member-upgrade.path`. And it sets Docker's `max-concurrent-downloads` to 8 in `/etc/docker/daemon.json`,
+keeping the file as it was as `daemon.json.before-best-peer`, and reloads Docker, leaving Docker's settings alone when
+they already say it, when `dockerd` is not on root's `PATH`, or when `dockerd --validate` refuses the change. Run
+again, it upgrades the host to the latest release and restarts the node, so the orders it was running end as stopped:
+do it when the node is not rented. `--build <sha>` installs only when that build is the latest. `latest`, beside the archives, names a release's build: the commit
 `best-peer member` says it runs, which is what a door names as `wanted_build`.
 
 A host may also take the binary from a release, or build it, and set it up by hand as [Run as a
@@ -134,7 +140,8 @@ left to send, it asks its installer for the build by writing `wanted`, the build
 `BEST_PEER_MEMBER_DATA`, which the installer made. The node never holds root, never runs the installer and never
 checks a checksum. Root's side (`install-member.sh`'s) installs the build only when it is the latest released and its
 installer matches the release's `SHA256SUMS`, writes `pending` before it installs, and
-puts the build back when the node, up on it, has not written `accepted` in time; a build it does not install is
+puts the build back when the node, up on it, has not written `accepted` in time (600 seconds, or
+`BEST_PEER_MEMBER_UPGRADE_BOUND` from 60 to 1200 set on `best-peer-member-upgrade.service`); a build it does not install is
 answered in `refused`, and the node then stops draining, takes orders again and asks again after its bound (20
 minutes). The last build root put back goes with every reading (`FailedBuild`). That side is whatever installed the
 node as root, never the node: a node with no `upgrade` directory stays on its build, and logs once that its account

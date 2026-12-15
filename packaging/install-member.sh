@@ -132,6 +132,10 @@ BEST_PEER_MEMBER_RELEASES=$releases
 ENV
 fi
 
+given_data="$(sed -n 's/^BEST_PEER_MEMBER_DATA=//p' "$env_file" | tail -n 1)"
+[ -z "$given_data" ] || [ "$given_data" = "$data" ] ||
+	echo "$env_file names BEST_PEER_MEMBER_DATA=$given_data: the node upgrades itself only with $data, where its upgrades answer it; it stays on its build otherwise."
+
 was_running=no
 systemctl is-active --quiet best-peer-member 2>/dev/null && was_running=yes
 
