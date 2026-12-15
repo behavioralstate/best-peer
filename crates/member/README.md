@@ -476,7 +476,10 @@ lies under the store's prefix; any other store or key fails the output, "the nod
 the output", and nothing is written. It opens a multipart upload, signs each part's PUT itself (AWS Signature Version 4,
 presigned for an hour, a part tried three times), completes it, aborts an upload it could not finish, and sends
 `complete-job-output` with `Store: "own"`, the archive's `Bytes` and `Sha256` and the same `Files`, `FilesTruncated` and
-`Seconds`, and no `Parts`. The secret is never sent anywhere, kept in the node's settings or written to its log.
+`Seconds`, and no `Parts`. Parts are at least 5 MiB, whatever the door answers. An upload the node could not finish (a part
+refused three times, a completion refused, the output's window ended) is aborted; one a node stopped mid-upload leaves stays
+until a lifecycle rule of the store aborts incomplete multipart uploads, which is worth setting on that bucket. The secret is
+never sent anywhere, kept in the node's settings or written to its log.
 
 At its start the node removes every disk of an order it has no record of, and for a record of an upload within its
 window, begins it again (`begin-job-output` again, the end fact told again with its first id); one past the window is

@@ -674,6 +674,56 @@ async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the
 }
 
 #[tokio::test]
+async fn a_part_the_teams_store_keeps_refusing_fails_the_output_and_its_upload_is_aborted() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.fail_own_puts(100);
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_REFUSED);
+    assert_eq!(
+        up.fake.own_log(),
+        vec![
+            "open:runs/orders/order-1/output.tar".to_string(),
+            "refused".to_string(),
+            "refused".to_string(),
+            "refused".to_string(),
+            "abort:runs/orders/order-1/output.tar".to_string()
+        ]
+    );
+    assert!(up.fake.received("CompleteJobOutput").is_empty());
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_upload_to_the_teams_store_past_its_window_is_aborted_and_the_output_late() {
+    let up = up_with_own_store("{door}/team/runs").await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.set_output_seconds(5);
+    up.fake.hang_own_puts();
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_LATE);
+    assert!(
+        eventually(|| up.fake.own_log().last().map(String::as_str) == Some("abort:runs/orders/order-1/output.tar"))
+            .await,
+        "{:?}",
+        up.fake.own_log()
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn an_output_the_door_sends_to_a_store_the_node_holds_no_key_for_fails_and_nothing_is_written() {
     let up = up_with_own_store("{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(

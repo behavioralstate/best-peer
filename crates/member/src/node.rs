@@ -2906,15 +2906,13 @@ impl Node {
             tracing::warn!(%order, store = %named.url, "the door named a store, or a place in it, the node holds no key for: the output is not written");
             return self.fail_output(order, crate::own_store::NOT_THIS_STORE).await;
         };
-        let sent = tokio::time::timeout_at(
-            deadline,
-            self.send_to_store(order, dir, disk_bytes, part_bytes, &store, &named.key),
-        )
-        .await;
+        let part_bytes = part_bytes.max(crate::own_store::SMALLEST_PART);
+        let sent = self
+            .send_to_store(order, dir, disk_bytes, part_bytes, &store, &named.key, deadline)
+            .await;
         let (bytes, sha256, listing) = match sent {
-            Ok(Ok(sent)) => sent,
-            Ok(Err(reason)) => return self.fail_output(order, reason).await,
-            Err(_) => return self.fail_output(order, OUTPUT_LATE).await,
+            Ok(sent) => sent,
+            Err(reason) => return self.fail_output(order, reason).await,
         };
         let seconds = started.elapsed().as_secs_f64().ceil() as u64;
         let mut wait = self.tuning.retry_after;
@@ -2938,6 +2936,7 @@ impl Node {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_to_store(
         &self,
         order: &str,
@@ -2946,16 +2945,22 @@ impl Node {
         part_bytes: u64,
         store: &crate::own_store::OwnStore,
         key: &str,
+        deadline: tokio::time::Instant,
     ) -> Result<(u64, String, crate::storage::Listing), &'static str> {
         let now = time::OffsetDateTime::now_utc;
-        let opened = self
-            .storage
-            .call(
+        let opened = tokio::time::timeout_at(
+            deadline,
+            self.storage.call(
                 reqwest::Method::POST,
                 &store.presign("POST", key, &[("uploads", "")], now()),
                 None,
-            )
-            .await;
+                None,
+            ),
+        )
+        .await;
+        let Ok(opened) = opened else {
+            return Err(OUTPUT_LATE);
+        };
         let upload = match opened {
             Ok((200, body)) => match crate::own_store::upload_id(&body) {
                 Some(upload) => upload,
@@ -2978,16 +2983,21 @@ impl Node {
             key,
             upload: &upload,
         };
-        let sent = self.send_parts(order, dir, disk_bytes, part_bytes, &target).await;
+        let sent =
+            tokio::time::timeout_at(deadline, self.send_parts(order, dir, disk_bytes, part_bytes, &target)).await;
         let done = match sent {
-            Ok((parts, listing, bytes, sha256)) => {
+            Err(_) => Err(OUTPUT_LATE),
+            Ok(Err(reason)) => Err(reason),
+            Ok(Ok((parts, listing, bytes, sha256))) => {
                 let closing = store.presign("POST", key, &[("uploadId", &upload)], now());
+                let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 match self
                     .storage
                     .call(
                         reqwest::Method::POST,
                         &closing,
                         Some(crate::own_store::completion(&parts)),
+                        Some(left),
                     )
                     .await
                 {
@@ -3001,10 +3011,9 @@ impl Node {
                 }
                 Err(OUTPUT_REFUSED)
             }
-            Err(reason) => Err(reason),
         };
         let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
-        if let Err(why) = self.storage.call(reqwest::Method::DELETE, &abort, None).await {
+        if let Err(why) = self.storage.call(reqwest::Method::DELETE, &abort, None, None).await {
             tracing::warn!(%order, %why, "the unfinished upload of the order's output could not be aborted in the node's own store");
         }
         done

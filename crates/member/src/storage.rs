@@ -482,6 +482,7 @@ impl Storage {
         method: reqwest::Method,
         url: &str,
         body: Option<String>,
+        answered_within: Option<std::time::Duration>,
     ) -> Result<(u16, String), String> {
         if !self.cleartext.allows(url) {
             return Err(
@@ -499,7 +500,7 @@ impl Storage {
             .map_err(|_| "the store did not answer".to_string())?
             .map_err(|e| format!("the store could not be reached: {}", e.without_url()))?;
         let status = response.status().as_u16();
-        let text = tokio::time::timeout(self.stall, response.text())
+        let text = tokio::time::timeout(answered_within.unwrap_or(self.stall).max(self.stall), response.text())
             .await
             .map_err(|_| "the store did not finish its answer".to_string())?
             .unwrap_or_default();

@@ -8,6 +8,8 @@ pub const STORE: &str = "BEST_PEER_MEMBER_STORE";
 pub const STORE_KEY_ID: &str = "BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID";
 pub const STORE_SECRET: &str = "BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY";
 pub const DEFAULT_REGION: &str = "us-east-1";
+/// S3 refuses to complete an upload whose parts but the last are smaller.
+pub const SMALLEST_PART: u64 = 5 << 20;
 pub const SIGNED_FOR_SECONDS: u64 = 3600;
 pub const NOT_THIS_STORE: &str = "the node holds no key for the store its door named for the output";
 
@@ -461,15 +463,9 @@ mod tests {
             &[("partNumber", "3"), ("uploadId", "u/1")],
             at(1_797_328_800),
         );
-        assert!(
-            url.starts_with("https://s3.example.com/team/p/orders/o%201/output.tar?"),
-            "{url}"
+        assert_eq!(
+            url,
+            "https://s3.example.com/team/p/orders/o%201/output.tar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKID%2F20261215%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261215T100000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&partNumber=3&uploadId=u%2F1&X-Amz-Signature=1a7b368e05da8c0e2f95a26ba87bb1d451769632301dfb7c24b29aaa60bede28"
         );
-        assert!(
-            url.contains("partNumber=3&uploadId=u%2F1&X-Amz-Algorithm") || url.contains("uploadId=u%2F1"),
-            "{url}"
-        );
-        assert!(url.contains("X-Amz-Expires=3600") && url.contains("X-Amz-Signature="));
-        assert!(!url.contains("secret"));
     }
 }

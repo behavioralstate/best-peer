@@ -614,6 +614,26 @@ mod tests {
     }
 
     #[test]
+    fn the_own_store_and_its_secret_outlive_a_platform_setting_and_the_secret_is_never_kept() {
+        let mut vars = complete();
+        vars.extend([
+            (crate::own_store::STORE, "https://s3.example.com/team/runs"),
+            (crate::own_store::STORE_KEY_ID, "AKIDTEAM"),
+            (crate::own_store::STORE_SECRET, "team-secret-never-kept"),
+        ]);
+        let read = Settings::read(env(&vars)).unwrap();
+        assert!(!read.machine.contains_key(crate::own_store::STORE_SECRET));
+        let over = read.overlaid(&settable::Values::new()).unwrap();
+        let store = over.own_store.as_ref().expect("the store outlives the overlay");
+        assert!(store.is("https://s3.example.com/team/runs", Cleartext::Loopback));
+        assert!(over
+            .store_secret
+            .as_ref()
+            .is_some_and(|k| k.expose() == "team-secret-never-kept"));
+        assert!(!format!("{store:?}").contains("team-secret-never-kept"));
+    }
+
+    #[test]
     fn the_settings_are_read_with_their_defaults() {
         let s = Settings::read(env(&complete())).unwrap();
         assert_eq!(s.url, "http://localhost:5180");

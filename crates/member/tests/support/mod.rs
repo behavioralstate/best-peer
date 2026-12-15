@@ -71,6 +71,8 @@ struct Inner {
     own_parts: std::collections::BTreeMap<u32, Vec<u8>>,
     own_completed: Option<String>,
     own_queries: Vec<String>,
+    own_put_failures: usize,
+    own_puts_hang: bool,
     latest: Option<(u16, String)>,
     latest_asked: usize,
     latest_hangs: bool,
@@ -282,6 +284,14 @@ impl FakePlatform {
 
     pub fn answer_outputs_in_own_store(&self, store: &str, key: &str) {
         self.inner.lock().unwrap().own_store = Some((store.to_string(), key.to_string()));
+    }
+
+    pub fn fail_own_puts(&self, times: usize) {
+        self.inner.lock().unwrap().own_put_failures = times;
+    }
+
+    pub fn hang_own_puts(&self) {
+        self.inner.lock().unwrap().own_puts_hang = true;
     }
 
     pub fn own_log(&self) -> Vec<String> {
@@ -605,6 +615,10 @@ async fn own_store(
             .unwrap_or_default()
             .to_string()
     };
+    let hang = method == axum::http::Method::PUT && inner.lock().unwrap().own_puts_hang;
+    if hang {
+        std::future::pending::<()>().await;
+    }
     let mut i = inner.lock().unwrap();
     i.store_keys.push(header(&headers, "x-api-key"));
     i.own_queries.push(query.clone());
@@ -619,6 +633,11 @@ async fn own_store(
                 "<InitiateMultipartUploadResult><Bucket>team</Bucket><Key>k</Key><UploadId>up-1</UploadId></InitiateMultipartUploadResult>",
             )
                 .into_response()
+        }
+        "PUT" if value("uploadId") == "up-1" && i.own_put_failures > 0 => {
+            i.own_put_failures -= 1;
+            i.own_log.push("refused".to_string());
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
         "PUT" if value("uploadId") == "up-1" => {
             let part: u32 = value("partNumber").parse().unwrap_or(0);
