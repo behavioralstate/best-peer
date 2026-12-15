@@ -73,6 +73,8 @@ struct Inner {
     own_queries: Vec<String>,
     own_put_failures: usize,
     own_complete_delay: Option<std::time::Duration>,
+    own_open_delay: Option<std::time::Duration>,
+    own_aborts_hang: bool,
     own_puts_hang: bool,
     latest: Option<(u16, String)>,
     latest_asked: usize,
@@ -296,6 +298,14 @@ impl FakePlatform {
 
     pub fn delay_own_completion(&self, by: std::time::Duration) {
         self.inner.lock().unwrap().own_complete_delay = Some(by);
+    }
+
+    pub fn delay_own_open(&self, by: std::time::Duration) {
+        self.inner.lock().unwrap().own_open_delay = Some(by);
+    }
+
+    pub fn hang_own_aborts(&self) {
+        self.inner.lock().unwrap().own_aborts_hang = true;
     }
 
     pub fn own_part_sizes(&self) -> Vec<usize> {
@@ -636,6 +646,17 @@ async fn own_store(
         .flatten();
     if let Some(delay) = delay {
         tokio::time::sleep(delay).await;
+    }
+    let open_delay = (method == axum::http::Method::POST && has("uploads"))
+        .then(|| inner.lock().unwrap().own_open_delay)
+        .flatten();
+    if let Some(delay) = open_delay {
+        tokio::time::sleep(delay).await;
+    }
+    let hang_abort = method == axum::http::Method::DELETE && inner.lock().unwrap().own_aborts_hang;
+    if hang_abort {
+        inner.lock().unwrap().own_log.push("abort hung".to_string());
+        std::future::pending::<()>().await;
     }
     let mut i = inner.lock().unwrap();
     i.store_keys.push(header(&headers, "x-api-key"));

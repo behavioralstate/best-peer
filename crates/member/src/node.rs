@@ -2973,7 +2973,11 @@ impl Node {
             }
             Err(why) => {
                 tracing::warn!(%order, %why, "the node's own store could not be reached for the order's output");
-                return Err(OUTPUT_REFUSED);
+                return Err(if tokio::time::Instant::now() < deadline {
+                    OUTPUT_REFUSED
+                } else {
+                    OUTPUT_LATE
+                });
             }
         };
         let target = Target::Store {
@@ -3015,7 +3019,7 @@ impl Node {
         };
         let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
         let aborted = tokio::time::timeout(
-            ABORT_WITHIN,
+            ABORT_WITHIN.min(self.storage.stall()),
             self.storage.call(reqwest::Method::DELETE, &abort, None, None),
         )
         .await;
