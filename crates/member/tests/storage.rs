@@ -601,6 +601,16 @@ async fn after_the_exit_the_regular_files_of_the_output_are_packed_uploaded_and_
 }
 
 async fn up_with_own_store(store: &str) -> Up {
+    up_with_store(store, "AKIDTEAM", "team-secret-never-sent").await
+}
+
+const AZURE_ACCOUNT_KEY: &str = "dGVhbS1hY2NvdW50LWtleS1uZXZlci1zZW50";
+
+async fn up_with_azure_store() -> Up {
+    up_with_store("azure-blob:{door}/teamacct/runs", "teamacct", AZURE_ACCOUNT_KEY).await
+}
+
+async fn up_with_store(store: &str, key_id: &str, key: &str) -> Up {
     let engine = Arc::new(engine());
     let runtime: Arc<dyn Runtime> = engine.clone();
     Up::configured(
@@ -609,8 +619,8 @@ async fn up_with_own_store(store: &str) -> Up {
         data_dir(),
         &[
             ("BEST_PEER_MEMBER_STORE", store),
-            ("BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID", "AKIDTEAM"),
-            ("BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY", "team-secret-never-sent"),
+            ("BEST_PEER_MEMBER_STORE_KEY_ID", key_id),
+            ("BEST_PEER_MEMBER_STORE_KEY", key),
         ],
         |_| {},
     )
@@ -618,11 +628,53 @@ async fn up_with_own_store(store: &str) -> Up {
 }
 
 #[tokio::test]
+async fn an_output_the_door_sends_to_the_teams_azure_container_is_written_as_blocks_and_committed_by_the_node() {
+    let up = up_with_azure_store().await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("azure-blob:{}/teamacct/runs", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.set_part_bytes(4096);
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", &noise(10_000))]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let complete = up.until_received("CompleteJobOutput").await;
+    assert_eq!(complete["Store"], "own");
+    let log = up.fake.own_log();
+    assert!(
+        log.iter().all(|l| !l.starts_with("open") && !l.starts_with("abort")),
+        "{log:?}"
+    );
+    assert_eq!(
+        log.last().map(String::as_str),
+        Some("commit:runs/orders/order-1/output.tar"),
+        "{log:?}"
+    );
+    let sizes = up.fake.own_part_sizes();
+    assert!(
+        sizes.len() >= 3 && sizes[..sizes.len() - 1].iter().all(|s| *s == 4096),
+        "{sizes:?}"
+    );
+    let archive: Vec<u8> = up.fake.own_archive();
+    assert_eq!(complete["Bytes"], archive.len() as u64);
+    assert_eq!(
+        complete["Sha256"],
+        best_peer_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&archive))
+    );
+    assert!(up
+        .fake
+        .own_queries()
+        .iter()
+        .all(|q| q.contains("sig=") && !q.contains(AZURE_ACCOUNT_KEY)));
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the_node_and_told_with_its_size_and_hash()
 {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     let container = up.run("order-1", DISK).await;
@@ -675,9 +727,9 @@ async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the
 
 #[tokio::test]
 async fn parts_to_the_teams_store_are_at_least_five_mib_whatever_the_door_answers() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.set_part_bytes(1024);
@@ -694,9 +746,9 @@ async fn parts_to_the_teams_store_are_at_least_five_mib_whatever_the_door_answer
 
 #[tokio::test]
 async fn a_completion_the_teams_store_answers_slower_than_a_stall_is_still_taken_within_the_window() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.delay_own_completion(Duration::from_secs(4));
@@ -712,9 +764,9 @@ async fn a_completion_the_teams_store_answers_slower_than_a_stall_is_still_taken
 
 #[tokio::test]
 async fn an_upload_the_teams_store_opens_after_the_window_ended_is_aborted_and_the_output_late() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.set_output_seconds(1);
@@ -736,9 +788,9 @@ async fn an_upload_the_teams_store_opens_after_the_window_ended_is_aborted_and_t
 
 #[tokio::test]
 async fn an_open_the_teams_store_does_not_answer_before_the_window_ends_is_late_and_nothing_is_aborted() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.set_output_seconds(1);
@@ -758,9 +810,9 @@ async fn an_open_the_teams_store_does_not_answer_before_the_window_ends_is_late_
 
 #[tokio::test]
 async fn a_completion_the_teams_store_cuts_short_is_not_taken_and_the_upload_is_aborted() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.cut_own_completion();
@@ -779,9 +831,9 @@ async fn a_completion_the_teams_store_cuts_short_is_not_taken_and_the_upload_is_
 
 #[tokio::test]
 async fn an_abort_the_teams_store_never_answers_does_not_hold_up_the_failure() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.fail_own_puts(100);
@@ -797,9 +849,9 @@ async fn an_abort_the_teams_store_never_answers_does_not_hold_up_the_failure() {
 
 #[tokio::test]
 async fn a_part_the_teams_store_keeps_refusing_fails_the_output_and_its_upload_is_aborted() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.fail_own_puts(100);
@@ -824,9 +876,9 @@ async fn a_part_the_teams_store_keeps_refusing_fails_the_output_and_its_upload_i
 
 #[tokio::test]
 async fn an_upload_to_the_teams_store_past_its_window_is_aborted_and_the_output_late() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/runs?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/runs?region=us-east-1", up.fake.url),
         "runs/orders/order-1/output.tar",
     );
     up.fake.set_output_seconds(5);
@@ -847,7 +899,7 @@ async fn an_upload_to_the_teams_store_past_its_window_is_aborted_and_the_output_
 
 #[tokio::test]
 async fn an_output_the_door_sends_to_a_store_the_node_holds_no_key_for_fails_and_nothing_is_written() {
-    let up = up_with_own_store("{door}/team/runs").await;
+    let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
         &format!("{}/team/other?region=us-east-1", up.fake.url),
         "other/orders/order-1/output.tar",

@@ -2908,7 +2908,7 @@ impl Node {
             tracing::warn!(%order, store = %named.url, "the door named a store, or a place in it, the node holds no key for: the output is not written");
             return self.fail_output(order, crate::own_store::NOT_THIS_STORE).await;
         };
-        let part_bytes = part_bytes.max(crate::own_store::SMALLEST_PART);
+        let part_bytes = part_bytes.max(store.smallest_part());
         let sent = self
             .send_to_store(order, dir, disk_bytes, part_bytes, &store, &named.key, deadline)
             .await;
@@ -2950,35 +2950,29 @@ impl Node {
         deadline: tokio::time::Instant,
     ) -> Result<(u64, String, crate::storage::Listing), &'static str> {
         let now = time::OffsetDateTime::now_utc;
-        let opened = self
-            .storage
-            .call(
-                reqwest::Method::POST,
-                &store.presign("POST", key, &[("uploads", "")], now()),
-                None,
-                None,
-            )
-            .await;
-        let upload = match opened {
-            Ok((200, body)) => match crate::own_store::upload_id(&body) {
-                Some(upload) => upload,
-                None => {
-                    tracing::warn!(%order, "the node's own store named no upload for the order's output");
+        let upload = match store.open(key, now()) {
+            None => String::new(),
+            Some(url) => match self.storage.call(reqwest::Method::POST, &url, None, None).await {
+                Ok((200, body)) => match store.opened(&body) {
+                    Some(upload) => upload,
+                    None => {
+                        tracing::warn!(%order, "the node's own store named no upload for the order's output");
+                        return Err(OUTPUT_REFUSED);
+                    }
+                },
+                Ok((status, _)) => {
+                    tracing::warn!(%order, status, "the node's own store refused to open an upload for the order's output");
                     return Err(OUTPUT_REFUSED);
                 }
+                Err(why) => {
+                    tracing::warn!(%order, %why, "the node's own store could not be reached for the order's output");
+                    return Err(if tokio::time::Instant::now() < deadline {
+                        OUTPUT_REFUSED
+                    } else {
+                        OUTPUT_LATE
+                    });
+                }
             },
-            Ok((status, _)) => {
-                tracing::warn!(%order, status, "the node's own store refused to open an upload for the order's output");
-                return Err(OUTPUT_REFUSED);
-            }
-            Err(why) => {
-                tracing::warn!(%order, %why, "the node's own store could not be reached for the order's output");
-                return Err(if tokio::time::Instant::now() < deadline {
-                    OUTPUT_REFUSED
-                } else {
-                    OUTPUT_LATE
-                });
-            }
         };
         let target = Target::Store {
             store,
@@ -2994,19 +2988,15 @@ impl Node {
             Err(_) => Err(OUTPUT_LATE),
             Ok(Err(reason)) => Err(reason),
             Ok(Ok((parts, listing, bytes, sha256))) => {
-                let closing = store.presign("POST", key, &[("uploadId", &upload)], now());
+                let commit = store.commit(key, &upload, &parts, now());
+                let method = reqwest::Method::from_bytes(commit.method.as_bytes()).unwrap_or(reqwest::Method::POST);
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 match self
                     .storage
-                    .call(
-                        reqwest::Method::POST,
-                        &closing,
-                        Some(crate::own_store::completion(&parts)),
-                        Some(left),
-                    )
+                    .call(method, &commit.url, Some(commit.body), Some(left))
                     .await
                 {
-                    Ok((200, body)) if !body.contains("<Error>") => return Ok((bytes, sha256, listing)),
+                    Ok((status, body)) if store.committed(status, &body) => return Ok((bytes, sha256, listing)),
                     Ok((status, _)) => {
                         tracing::warn!(%order, status, "the node's own store did not complete the order's output")
                     }
@@ -3021,7 +3011,9 @@ impl Node {
                 })
             }
         };
-        let abort = store.presign("DELETE", key, &[("uploadId", &upload)], now());
+        let Some(abort) = store.abort(key, &upload, now()) else {
+            return done;
+        };
         let aborted = tokio::time::timeout(
             ABORT_WITHIN.min(self.storage.stall()),
             self.storage.call(reqwest::Method::DELETE, &abort, None, None),
@@ -3104,12 +3096,9 @@ impl Node {
     ) -> Result<String, &'static str> {
         for attempt in 1..=PART_ATTEMPTS {
             let url = match target {
-                Target::Store { store, key, upload } => store.presign(
-                    "PUT",
-                    key,
-                    &[("partNumber", &number.to_string()), ("uploadId", upload)],
-                    time::OffsetDateTime::now_utc(),
-                ),
+                Target::Store { store, key, upload } => {
+                    store.part(key, upload, number, time::OffsetDateTime::now_utc())
+                }
                 Target::Door => match self.platform.job_output_part(order, number).await {
                     Ok(url) => url,
                     Err(why) => {
@@ -3119,8 +3108,15 @@ impl Node {
                     }
                 },
             };
-            match self.storage.put(&url, part.clone()).await {
-                Ok(etag) => return Ok(etag),
+            let stored = self.storage.put(&url, part.clone()).await.and_then(|etag| {
+                let tag = match target {
+                    Target::Store { store, .. } => store.part_tag(number, etag.as_deref()),
+                    Target::Door => etag,
+                };
+                tag.ok_or_else(|| "the store gave no ETag for a part".to_string())
+            });
+            match stored {
+                Ok(tag) => return Ok(tag),
                 Err(why) => {
                     tracing::warn!(%order, number, attempt, %why, "a part of the order's output was not stored");
                     tokio::time::sleep(self.tuning.retry_after).await;

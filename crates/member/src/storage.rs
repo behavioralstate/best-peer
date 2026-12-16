@@ -512,7 +512,7 @@ impl Storage {
         self.stall
     }
 
-    pub async fn put(&self, url: &str, part: bytes::Bytes) -> Result<String, String> {
+    pub async fn put(&self, url: &str, part: bytes::Bytes) -> Result<Option<String>, String> {
         if !self.cleartext.allows(url) {
             return Err(
                 "a part's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
@@ -528,12 +528,11 @@ impl Storage {
         if !response.status().is_success() {
             return Err(format!("the store answered a part with {}", response.status().as_u16()));
         }
-        response
+        Ok(response
             .headers()
             .get(reqwest::header::ETAG)
             .and_then(|v| v.to_str().ok())
-            .map(str::to_string)
-            .ok_or_else(|| "the store gave no ETag for a part".to_string())
+            .map(str::to_string))
     }
 
     pub async fn put_file(&self, url: &str, mut file: std::fs::File, bytes: u64) -> Result<String, String> {

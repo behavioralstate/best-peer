@@ -273,9 +273,9 @@ since Docker's disk is known only once the engine answers.
 | `BEST_PEER_MEMBER_IMAGES_KEPT_FOR` | `7d` | How long an image the node downloaded for an order stays on the engine for a next order of it, once its last order ends, at most `7d`, the longest renters are told; `0` removes it at once. Its room is given back sooner whenever anything needs it (see the numbered list below). |
 | `BEST_PEER_MEMBER_REGISTRIES` | `docker.io,ghcr.io,nvcr.io` | The registries an order's image may come from besides the door's own, split by commas: the default's, fewer or more, as the host owner chooses. `BEST_PEER_MEMBER_DOOR_REGISTRY`, the door's own registry, where an account keeps its private images, is always allowed, whatever the list names: the node pulls an image of an order placed on it from there with a credential the platform gives for that order's repository alone. `index.docker.io` and `registry-1.docker.io` count as `docker.io`; name a registry without its scheme's default port (`ghcr.io`, not `ghcr.io:443`, which Docker reads as another registry, and the node warns at start). An entry that is `localhost` or a local address refuses the start, naming it, since nothing is ever pulled from one. `*`, alone, allows any registry, and the node warns at start: a renter's own registry then sees the host's public address, and can make the host's Docker send requests to the host's loopback, its network or its cloud metadata address, through its login, a redirect or a name that changes its answer, which the node's address check cannot see. |
 | `BEST_PEER_MEMBER_DOOR_REGISTRY` | (unset) | The door's own registry, where an account keeps its private images, as `registry.door.example`: always allowed, whatever `BEST_PEER_MEMBER_REGISTRIES` names, and pulled from with a credential the door gives for that order's repository alone. A value with a `/`, a comma or a space, or one that is `localhost` or a local address, from which nothing is ever pulled, refuses the start, naming it. |
-| `BEST_PEER_MEMBER_STORE` | (unset) | The account's own store the node may write outputs to, as `https://<endpoint>/<bucket>[/<prefix>]?region=<region>` (`us-east-1` when left out; `http://` only as `BEST_PEER_MEMBER_CLEARTEXT` allows): the node writes an output there only when its door names this same store. Set with the two below, or none of the three. |
-| `BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID` | (unset) | The access key id of the store's key. |
-| `BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY` | (unset) | The store key's secret: read at start, never sent, kept or logged. |
+| `BEST_PEER_MEMBER_STORE` | (unset) | The account's own store the node may write outputs to, its kind first: `s3:https://<endpoint>/<bucket>[/<prefix>]?region=<region>` (`us-east-1` when left out) or `azure-blob:https://<account>.blob.core.windows.net/<container>[/<prefix>]` (`http://` only as `BEST_PEER_MEMBER_CLEARTEXT` allows): the node writes an output there only when its door names this same store. Set with the two below, or none of the three. |
+| `BEST_PEER_MEMBER_STORE_KEY_ID` | (unset) | Who the store's key is: an S3 access key id, or an Azure storage account's name. |
+| `BEST_PEER_MEMBER_STORE_KEY` | (unset) | The store's key: an S3 secret access key, or an Azure account key. Read at start, never sent, kept or logged. |
 | `BEST_PEER_MEMBER_LOG_BOUND` | `16M` | The most of a run's output (its standard output and error) the node sends the platform; past it the rest is dropped and counted. `0` sends none. |
 | `BEST_PEER_MEMBER_UPDATE_CHECK` | `on` | Whether the node checks for a newer build: a minute after it starts and every 6 hours it reads `latest` from `BEST_PEER_MEMBER_RELEASES`, and when that names another build than its own it logs a warning naming both and how to upgrade it by hand, once for each build `latest` names; quiet while its account upgrades it on its own ([Upgrades on their own](#upgrades-on-their-own)), which this setting does not touch. `off` stops the check; a node that knows no commit it was built from makes none. |
 | `BEST_PEER_MEMBER_RELEASES` | (unset) | Where the node's builds are released; unset, the node checks for no newer build. Set, it is `https://`, or `http://` on this machine's loopback (or any host with `BEST_PEER_MEMBER_CLEARTEXT=vpn`). Only `latest` is read from it, with no key, through 3 redirects at most, each held to the same rule; read only while `BEST_PEER_MEMBER_UPDATE_CHECK` is on, and refused at start then when it is neither. |
@@ -468,18 +468,28 @@ carries), "its output was not uploaded within storage.output_seconds". The node 
 itself, and the run's end fact stands either way. The order's disk and record are removed once the output is stored or
 failed (the record first marked as being removed, and kept until the helper says the disk is gone: a removal it refuses or does not answer is asked again after a wait that doubles to a minute, and a restart finishes it without telling or uploading anything), never for an order whose `JobFailed` does not say `output_follows` or that was stopped before it started (no output). A job's failure on a node that lives on says it (out of host memory, a container the engine says failed, an end missed in the engine's events, on an order with a disk); the node stopping or restarted and the engine gone do not, and a lost node tells nothing. A node stopped mid-upload keeps both.
 
-An account may keep its outputs in its own S3-compatible store, out of the door's reach. Then `begin-job-output` answers
-`store`, its `url` (`https://<endpoint>/<bucket>[/<prefix>]?region=<region>`) and the `key` to write, with `part_bytes`, instead
-of an upload. The node writes there only when it holds the key to that same store, named on the machine by
-`BEST_PEER_MEMBER_STORE` with `BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID` and `BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY`, and the key
-lies under the store's prefix; any other store or key fails the output, "the node holds no key for the store its door named for
-the output", and nothing is written. It opens a multipart upload, signs each part's PUT itself (AWS Signature Version 4,
-presigned for an hour, a part tried three times), completes it, aborts an upload it could not finish, and sends
-`complete-job-output` with `Store: "own"`, the archive's `Bytes` and `Sha256` and the same `Files`, `FilesTruncated` and
-`Seconds`, and no `Parts`. Parts are at least 5 MiB, whatever the door answers. An upload the node could not finish (a part
-refused three times, a completion refused, the output's window ended) is aborted, one opened as the window ends included, and the failure is told within 30 seconds of the abort (sooner where the transfer stall is shorter). One whose opening the node never heard back from, or one a node stopped mid-upload, stays
-until a lifecycle rule of the store aborts incomplete multipart uploads, which is worth setting on that bucket. The secret is
-never sent anywhere, kept in the node's settings or written to its log.
+An account may keep its outputs in its own store, out of the door's reach: an S3-compatible bucket or an Azure Blob container.
+Then `begin-job-output` answers `store`, its `url` (as `BEST_PEER_MEMBER_STORE` is written, its kind first) and the `key` to
+write, with `part_bytes`, instead of an upload. The node writes there only when it holds the key to that same store, named on
+the machine by `BEST_PEER_MEMBER_STORE` with `BEST_PEER_MEMBER_STORE_KEY_ID` and `BEST_PEER_MEMBER_STORE_KEY`, and the key lies
+under the store's prefix; any other store or key fails the output, "the node holds no key for the store its door named for the
+output", and nothing is written. Either kind is written the same way, in parts committed as one object, each request a URL the
+node signs itself for an hour and each part tried three times; the kind only names the steps:
+
+| Step | `s3` | `azure-blob` |
+| --- | --- | --- |
+| open | a multipart upload | none: blocks are sent straight away |
+| each part | a part, signed with AWS Signature Version 4 | a block (Put Block), signed with a service SAS made from the account key |
+| commit | CompleteMultipartUpload with the parts' ETags | Put Block List |
+| abort what it could not finish | AbortMultipartUpload | none: Azure discards blocks never committed |
+| least part | 5 MiB, whatever the door answers | none |
+
+Then it sends `complete-job-output` with `Store: "own"`, the archive's `Bytes` and `Sha256` and the same `Files`,
+`FilesTruncated` and `Seconds`, and no `Parts`. An S3 upload the node could not finish (a part refused three times, a commit
+refused, the output's window ended) is aborted, one opened as the window ends included, and the failure is told within 30
+seconds of the abort (sooner where the transfer stall is shorter). One whose opening the node never heard back from, or one a
+node stopped mid-upload, stays until a lifecycle rule of the bucket aborts incomplete multipart uploads, which is worth setting
+on it. The key is never sent anywhere, kept in the node's settings or written to its log.
 
 At its start the node removes every disk of an order it has no record of, and for a record of an upload within its
 window, begins it again (`begin-job-output` again, the end fact told again with its first id); one past the window is

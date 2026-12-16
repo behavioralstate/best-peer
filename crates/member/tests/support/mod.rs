@@ -113,6 +113,10 @@ impl FakePlatform {
             .route("/store/put/{part}", axum::routing::put(store_put))
             .route("/store/land/{upload}", axum::routing::put(store_land))
             .route(
+                "/teamacct/{*key}",
+                axum::routing::any(own_blob).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+            )
+            .route(
                 "/team/{*key}",
                 axum::routing::any(own_store).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
             )
@@ -311,6 +315,17 @@ impl FakePlatform {
 
     pub fn hang_own_aborts(&self) {
         self.inner.lock().unwrap().own_aborts_hang = true;
+    }
+
+    pub fn own_archive(&self) -> Vec<u8> {
+        self.inner
+            .lock()
+            .unwrap()
+            .own_parts
+            .values()
+            .flatten()
+            .copied()
+            .collect()
     }
 
     pub fn own_part_sizes(&self) -> Vec<usize> {
@@ -619,6 +634,53 @@ async fn store_put(
     i.store_log.push(format!("put:{part}"));
     i.parts.insert(part, body.to_vec());
     ([("etag", format!("\"etag-{part}\""))], StatusCode::OK).into_response()
+}
+
+async fn own_blob(
+    State(inner): State<Arc<Mutex<Inner>>>,
+    method: axum::http::Method,
+    Path(key): Path<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    body: Bytes,
+) -> Response {
+    use base64::Engine as _;
+    let query = query.unwrap_or_default();
+    let value = |name: &str| {
+        query
+            .split('&')
+            .find_map(|p| p.strip_prefix(&format!("{name}=")))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let mut i = inner.lock().unwrap();
+    i.own_queries.push(query.clone());
+    if value("sig").is_empty() || value("sp") != "cw" || value("sr") != "b" {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let key = key.strip_prefix("runs/").map(str::to_string).unwrap_or(key);
+    match (method.as_str(), value("comp").as_str()) {
+        ("PUT", "block") => {
+            let id = value("blockid")
+                .replace("%3D", "=")
+                .replace("%2B", "+")
+                .replace("%2F", "/");
+            let number: u32 = base64::engine::general_purpose::STANDARD
+                .decode(&id)
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            i.own_log.push(format!("block:{number}"));
+            i.own_parts.insert(number, body.to_vec());
+            StatusCode::CREATED.into_response()
+        }
+        ("PUT", "blocklist") => {
+            i.own_log.push(format!("commit:{key}"));
+            i.own_completed = Some(String::from_utf8_lossy(&body).to_string());
+            StatusCode::CREATED.into_response()
+        }
+        _ => StatusCode::BAD_REQUEST.into_response(),
+    }
 }
 
 async fn own_store(

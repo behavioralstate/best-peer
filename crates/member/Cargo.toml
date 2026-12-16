@@ -17,6 +17,7 @@ best-peer-docker = { path = "../docker" }
 best-peer-gpu = { path = "../gpu" }
 best-peer-nvml = { path = "../nvml" }
 best-peer-runtime = { path = "../runtime" }
+base64 = "0.23"
 bytes = "1"
 flate2 = "1"
 futures = "0.3"
