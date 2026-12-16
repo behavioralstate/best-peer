@@ -720,6 +720,11 @@ async fn own_blob(
             i.own_completed = Some(String::from_utf8_lossy(&body).to_string());
             StatusCode::CREATED.into_response()
         }
+        ("PUT", "") if i.own_put_failures > 0 => {
+            i.own_put_failures -= 1;
+            i.own_log.push("refused".to_string());
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
         ("PUT", "") if header(&headers, "x-ms-blob-type").as_deref() == Some("BlockBlob") => {
             i.own_log.push(format!("single:{key}"));
             i.own_singles.insert(key, body.to_vec());
@@ -790,6 +795,11 @@ async fn own_store(
                 .into_response()
         }
         "PUT" if value("uploadId") == "up-1" && i.own_put_failures > 0 => {
+            i.own_put_failures -= 1;
+            i.own_log.push("refused".to_string());
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        "PUT" if !has("uploadId") && i.own_put_failures > 0 => {
             i.own_put_failures -= 1;
             i.own_log.push("refused".to_string());
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

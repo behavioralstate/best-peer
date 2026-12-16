@@ -2178,6 +2178,49 @@ async fn a_file_the_door_sends_to_a_store_the_node_holds_no_key_for_stays_and_th
 }
 
 #[tokio::test]
+async fn a_file_the_door_sends_outside_the_stores_prefix_stays_and_nothing_is_written() {
+    let up = up_with_store("azure-blob:{door}/teamacct/runs/team", "teamacct", AZURE_ACCOUNT_KEY).await;
+    up.fake.answer_landings_in_own_store(
+        &format!("azure-blob:{}/teamacct/runs/team", up.fake.url),
+        "elsewhere/landed/order-1/",
+    );
+    let (_, land) = up_landing(&up, "order-1").await;
+    landed_file(&land, "model.bin", b"kept");
+
+    assert!(
+        eventually(|| logs_of(&up)
+            .contains("/land/model.bin: not stored: the node holds no key for the store its door named for it"))
+        .await
+    );
+    assert!(
+        up.fake.own_log().is_empty(),
+        "nothing written anywhere in the container"
+    );
+    assert!(up.fake.received("CompleteJobLanding").is_empty());
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_write_to_the_teams_store_that_fails_three_times_is_begun_again_and_then_lands() {
+    let up = up_with_azure_store().await;
+    up.fake
+        .answer_landings_in_own_store(&format!("azure-blob:{}/teamacct/runs", up.fake.url), "landed/order-1/");
+    up.fake.fail_own_puts(3);
+    let (_, land) = up_landing(&up, "order-1").await;
+    landed_file(&land, "model.bin", b"the weights");
+
+    up.until_received("CompleteJobLanding").await;
+    assert_eq!(
+        up.fake.received("BeginJobLanding").len(),
+        2,
+        "three tries, then the door is asked again"
+    );
+    assert_eq!(up.fake.own_log().iter().filter(|l| *l == "refused").count(), 3);
+    assert_eq!(up.fake.own_single("landed/order-1/model.bin").unwrap(), b"the weights");
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn a_name_stored_is_never_taken_again_and_the_jobs_logs_say_so() {
     let up = Up::new().await;
     let (_, land) = up_landing(&up, "order-1").await;
