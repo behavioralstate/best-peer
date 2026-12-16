@@ -419,6 +419,98 @@ async fn an_input_refused_again_with_a_new_url_fails_the_order_before_it_starts(
 }
 
 #[tokio::test]
+async fn an_input_in_the_teams_container_is_read_with_the_nodes_own_read_only_signature() {
+    let up = up_with_store_then(
+        "azure-blob:{door}/teamacct/runs",
+        "teamacct",
+        AZURE_ACCOUNT_KEY,
+        |fake| {
+            let store = format!("azure-blob:{}/teamacct/runs", fake.url);
+            fake.offer_own_input(
+                "order-1",
+                &store,
+                "data/train.csv",
+                "data/train.csv",
+                b"1,2\n3,4\n",
+                false,
+            );
+        },
+    )
+    .await;
+    let container = up.run("order-1", DISK).await;
+    let (input, read_only) = up.mount(&container, "/input");
+    assert!(read_only);
+    assert_eq!(std::fs::read(input.join("data/train.csv")).unwrap(), b"1,2\n3,4\n");
+    let fetched = up.until_told("order-1", "InputsFetched").await;
+    assert_eq!(fetched["data"]["bytes"], 8);
+    assert_eq!(up.fake.own_log(), vec!["read:data/train.csv".to_string()]);
+    assert!(
+        up.fake.own_queries().iter().all(|q| q.contains("&sp=r&")),
+        "{:?}",
+        up.fake.own_queries()
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_earlier_orders_archive_in_the_teams_bucket_is_read_with_the_nodes_own_signature_and_unpacked() {
+    let archive = gz(|b| {
+        entry(b, "ckpt/", tar::EntryType::Directory, None, b"");
+        entry(b, "ckpt/step-10.pt", tar::EntryType::Regular, None, b"weights");
+    });
+    let up = up_with_store_then("s3:{door}/team/runs", "AKIDTEAM", "team-secret-never-sent", |fake| {
+        let store = format!("s3:{}/team/runs", fake.url);
+        fake.offer_own_input(
+            "order-2",
+            &store,
+            "orders/order-1/output.tar.gz",
+            "runs/orders/order-1/output.tar.gz",
+            &archive,
+            true,
+        );
+    })
+    .await;
+    let container = up.run("order-2", DISK).await;
+    let (input, _) = up.mount(&container, "/input");
+    assert_eq!(
+        std::fs::read(input.join("orders/order-1/ckpt/step-10.pt")).unwrap(),
+        b"weights"
+    );
+    assert_eq!(
+        up.fake.own_log(),
+        vec!["read:runs/orders/order-1/output.tar.gz".to_string()]
+    );
+    assert!(
+        up.fake.store_keys().iter().all(Option::is_none),
+        "the node's key never goes to the store"
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_input_in_a_store_the_node_holds_no_key_for_fails_the_order_before_it_starts_and_reads_nothing() {
+    let up = up_with_store_then(
+        "azure-blob:{door}/teamacct/runs",
+        "teamacct",
+        AZURE_ACCOUNT_KEY,
+        |fake| {
+            let other = format!("azure-blob:{}/otheracct/runs", fake.url);
+            fake.offer_own_input("order-1", &other, "a.csv", "a.csv", b"1,2\n", false);
+        },
+    )
+    .await;
+    up.fake.tell(1, placed_with_disk("order-1", DISK)).await;
+    failed_before_start(&up, "order-1", INPUTS_NOT_FETCHED).await;
+    let failed = up.until_told("order-1", "JobFailed").await;
+    assert_eq!(
+        failed["data"]["reason"],
+        "its inputs were not fetched: input 1 of 1: the node holds no key for the store its door named for it"
+    );
+    assert!(up.fake.own_log().is_empty(), "nothing read anywhere");
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn an_input_the_store_no_longer_has_fails_the_order_before_it_starts() {
     let up = Up::over(Arc::new(engine()), data_dir(), |fake| {
         fake.offer_input("order-1", "a.csv", b"1,2\n", false, None);
@@ -611,6 +703,10 @@ async fn up_with_azure_store() -> Up {
 }
 
 async fn up_with_store(store: &str, key_id: &str, key: &str) -> Up {
+    up_with_store_then(store, key_id, key, |_| {}).await
+}
+
+async fn up_with_store_then(store: &str, key_id: &str, key: &str, before: impl FnOnce(&FakePlatform)) -> Up {
     let engine = Arc::new(engine());
     let runtime: Arc<dyn Runtime> = engine.clone();
     Up::configured(
@@ -622,7 +718,7 @@ async fn up_with_store(store: &str, key_id: &str, key: &str) -> Up {
             ("BEST_PEER_MEMBER_STORE_KEY_ID", key_id),
             ("BEST_PEER_MEMBER_STORE_KEY", key),
         ],
-        |_| {},
+        before,
     )
     .await
 }

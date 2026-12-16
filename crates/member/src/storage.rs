@@ -60,9 +60,12 @@ impl std::fmt::Display for NotFetched {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     pub key: String,
-    pub bytes: u64,
+    /// What the order recorded; none for a file in the team's own store, whose size the door does not know.
+    pub bytes: Option<u64>,
     pub url: String,
     pub unpack: bool,
+    /// Where the input is in the team's own store, which the node reads with its own key; the url is signed from it.
+    pub store: Option<crate::platform::DoorStore>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -453,10 +456,9 @@ impl Storage {
                 Ok(Some(Ok(chunk))) => {
                     read += chunk.len() as u64;
                     progress.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                    if read > input.bytes {
+                    if let Some(recorded) = input.bytes.filter(|r| read > *r) {
                         break Err(NotFetched::Content(format!(
-                            "an input is larger than the {} bytes the order recorded",
-                            input.bytes
+                            "an input is larger than the {recorded} bytes the order recorded"
                         )));
                     }
                     if tx.send(Ok(chunk)).await.is_err() {
@@ -472,10 +474,9 @@ impl Storage {
         let written = writing.await.map_err(|e| e.to_string())?;
         sent?;
         let written = written?;
-        if read != input.bytes {
+        if let Some(recorded) = input.bytes.filter(|r| read != *r) {
             return Err(NotFetched::Content(format!(
-                "an input is {read} bytes, not the {} bytes the order recorded",
-                input.bytes
+                "an input is {read} bytes, not the {recorded} bytes the order recorded"
             )));
         }
         *room = room.saturating_sub(written);
@@ -648,9 +649,10 @@ mod tests {
         let store = Storage::new(Cleartext::Loopback, Duration::from_secs(1), Duration::from_secs(1)).unwrap();
         let input = Input {
             key: "k".into(),
-            bytes: 1,
+            bytes: Some(1),
             url: "http://store.example/k".into(),
             unpack: false,
+            store: None,
         };
         let root = dir();
         let why = store

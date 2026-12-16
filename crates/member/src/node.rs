@@ -2289,7 +2289,9 @@ impl Node {
         let (input, output, work) = (disk.join("in"), disk.join("out"), disk.join("work"));
         let started = std::time::Instant::now();
         let mut inputs = self.inputs_of(order).await.ok_or(INPUTS_NOT_FETCHED)?;
-        let total = inputs.iter().fold(0u64, |sum, i| sum.saturating_add(i.bytes));
+        let total = inputs
+            .iter()
+            .fold(0u64, |sum, i| sum.saturating_add(i.bytes.unwrap_or(0)));
         if total > bytes {
             tracing::warn!(order = %order.id, inputs_bytes = total, disk_bytes = bytes, "the order's inputs are larger than its disk");
             return Err(INPUTS_NEED_DISK.into());
@@ -2309,6 +2311,26 @@ impl Node {
         };
         let (mut at, mut asked_again) = (0, false);
         while at < inputs.len() {
+            if let Some(named) = inputs[at].store.clone() {
+                match self
+                    .settings
+                    .own_store
+                    .clone()
+                    .filter(|s| s.is(&named.url, self.settings.cleartext) && s.holds(&named.key))
+                {
+                    Some(store) => inputs[at].url = store.read(&named.key, time::OffsetDateTime::now_utc()),
+                    None => {
+                        tracing::warn!(order = %order.id, store = %named.url, "the door named a store, or a place in it, the node holds no key for: an input of the order is not fetched");
+                        return Err(format!(
+                            "{INPUTS_NOT_FETCHED}: input {} of {}: {}",
+                            at + 1,
+                            inputs.len(),
+                            crate::own_store::INPUT_NOT_THIS_STORE
+                        )
+                        .into());
+                    }
+                }
+            }
             match self
                 .storage
                 .fetch(&inputs[at], &input, &mut room, &progress.bytes)
@@ -2320,7 +2342,7 @@ impl Node {
                     asked_again = false;
                     progress.fetched.store(at, Ordering::Relaxed);
                 }
-                Err(NotFetched::Refused) if !asked_again => {
+                Err(NotFetched::Refused) if !asked_again && inputs[at].store.is_none() => {
                     asked_again = true;
                     tracing::info!(order = %order.id, fetched = at, "the store refused an input's url: asking for new ones");
                     let fresh = self.inputs_of(order).await.ok_or(INPUTS_NOT_FETCHED)?;
@@ -2332,11 +2354,13 @@ impl Node {
                 }
                 Err(why) => {
                     tracing::warn!(order = %order.id, error = %why, "an input of the order could not be fetched");
+                    let size = inputs[at]
+                        .bytes
+                        .map_or_else(|| "in the team's own store".to_string(), |b| format!("{b} bytes"));
                     return Err(format!(
-                        "{INPUTS_NOT_FETCHED}: input {} of {} ({} bytes): {}",
+                        "{INPUTS_NOT_FETCHED}: input {} of {} ({size}): {}",
                         at + 1,
                         inputs.len(),
-                        inputs[at].bytes,
                         why.told()
                     )
                     .into());

@@ -303,16 +303,33 @@ impl Platform {
         listed
             .ok_or_else(unread)?
             .iter()
-            .map(|i| match (i["key"].as_str(), i["bytes"].as_u64(), i["url"].as_str()) {
-                (Some(key), Some(bytes), Some(url)) if !key.is_empty() && !url.is_empty() => {
-                    Ok(crate::storage::Input {
+            .map(|i| {
+                let store = match (i["store"]["url"].as_str(), i["store"]["key"].as_str()) {
+                    (Some(url), Some(key)) if !url.is_empty() && !key.is_empty() => Some(DoorStore {
+                        url: url.to_string(),
+                        key: key.to_string(),
+                    }),
+                    _ => None,
+                };
+                match (i["key"].as_str(), i["bytes"].as_u64(), i["url"].as_str(), store) {
+                    (Some(key), Some(bytes), Some(url), None) if !key.is_empty() && !url.is_empty() => {
+                        Ok(crate::storage::Input {
+                            key: key.to_string(),
+                            bytes: Some(bytes),
+                            url: url.to_string(),
+                            unpack: i["unpack"].as_bool().unwrap_or(false),
+                            store: None,
+                        })
+                    }
+                    (Some(key), bytes, None, Some(store)) if !key.is_empty() => Ok(crate::storage::Input {
                         key: key.to_string(),
                         bytes,
-                        url: url.to_string(),
+                        url: String::new(),
                         unpack: i["unpack"].as_bool().unwrap_or(false),
-                    })
+                        store: Some(store),
+                    }),
+                    _ => Err(unread()),
                 }
-                _ => Err(unread()),
             })
             .collect()
     }

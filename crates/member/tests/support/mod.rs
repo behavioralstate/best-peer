@@ -260,6 +260,19 @@ impl FakePlatform {
         i.inputs.entry(order.to_string()).or_default().push(entry);
     }
 
+    /// An input of the order in the team's own store, which the door names by its store and key and never serves.
+    pub fn offer_own_input(&self, order: &str, store: &str, input: &str, key: &str, data: &[u8], unpack: bool) {
+        let mut i = self.inner.lock().unwrap();
+        i.own_singles.insert(key.to_string(), data.to_vec());
+        let entry = serde_json::json!({
+            "key": input,
+            "bytes": serde_json::Value::Null,
+            "store": { "url": store, "key": key },
+            "unpack": unpack,
+        });
+        i.inputs.entry(order.to_string()).or_default().push(entry);
+    }
+
     pub fn hold_gets(&self, key: &str) {
         self.inner.lock().unwrap().held_gets = Some(key.to_string());
     }
@@ -686,10 +699,18 @@ async fn own_blob(
     }
     let mut i = inner.lock().unwrap();
     i.own_queries.push(query.clone());
-    if value("sig").is_empty() || value("sp") != "cw" || value("sr") != "b" {
+    let reading = method == axum::http::Method::GET;
+    if value("sig").is_empty() || value("sp") != if reading { "r" } else { "cw" } || value("sr") != "b" {
         return StatusCode::FORBIDDEN.into_response();
     }
     let key = key.strip_prefix("runs/").map(str::to_string).unwrap_or(key);
+    if reading {
+        i.own_log.push(format!("read:{key}"));
+        return match i.own_singles.get(&key) {
+            Some(data) => (StatusCode::OK, data.clone()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
     match (method.as_str(), value("comp").as_str()) {
         ("PUT", "block") if i.own_put_failures > 0 => {
             i.own_put_failures -= 1;
@@ -784,6 +805,13 @@ async fn own_store(
     i.own_queries.push(query.clone());
     if !has("X-Amz-Signature") {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if method == axum::http::Method::GET {
+        i.own_log.push(format!("read:{key}"));
+        return match i.own_singles.get(&key) {
+            Some(data) => (StatusCode::OK, data.clone()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
     }
     match method.as_str() {
         "POST" if has("uploads") => {

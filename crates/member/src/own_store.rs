@@ -14,6 +14,7 @@ pub const SMALLEST_PART: u64 = 5 << 20;
 pub const SIGNED_FOR_SECONDS: u64 = 3600;
 pub const NOT_THIS_STORE: &str = "the node holds no key for the store its door named for the output";
 pub const LAND_NOT_THIS_STORE: &str = "not stored: the node holds no key for the store its door named for it";
+pub const INPUT_NOT_THIS_STORE: &str = "the node holds no key for the store its door named for it";
 /// The Azure Blob service version the member's shared access signatures are written for.
 pub const AZURE_VERSION: &str = "2026-04-06";
 
@@ -335,7 +336,7 @@ impl OwnStore {
                 &[("partNumber", &number.to_string()), ("uploadId", upload)],
                 now,
             ),
-            Kind::AzureBlob => self.azure_url(key, &[("comp", "block"), ("blockid", &block_id(number))], now),
+            Kind::AzureBlob => self.azure_url(key, &[("comp", "block"), ("blockid", &block_id(number))], "cw", now),
         }
     }
 
@@ -357,7 +358,7 @@ impl OwnStore {
             },
             Kind::AzureBlob => Commit {
                 method: "PUT",
-                url: self.azure_url(key, &[("comp", "blocklist")], now),
+                url: self.azure_url(key, &[("comp", "blocklist")], "cw", now),
                 body: block_list(parts),
             },
         }
@@ -380,9 +381,17 @@ impl OwnStore {
                 headers: &[],
             },
             Kind::AzureBlob => Single {
-                url: self.azure_url(key, &[], now),
+                url: self.azure_url(key, &[], "cw", now),
                 headers: &[("x-ms-blob-type", "BlockBlob")],
             },
+        }
+    }
+
+    /// The URL to GET one object of the store with, an input of an order: signed to read it alone.
+    pub fn read(&self, key: &str, now: time::OffsetDateTime) -> String {
+        match self.at.kind {
+            Kind::S3 => self.s3_url("GET", key, &[], now),
+            Kind::AzureBlob => self.azure_url(key, &[], "r", now),
         }
     }
 
@@ -413,12 +422,12 @@ impl OwnStore {
         format!("{}{path}?{signed}", self.at.endpoint)
     }
 
-    fn azure_url(&self, key: &str, query: &[(&str, &str)], now: time::OffsetDateTime) -> String {
+    fn azure_url(&self, key: &str, query: &[(&str, &str)], permissions: &str, now: time::OffsetDateTime) -> String {
         let path = format!("{}/{}/{}", self.at.base(), self.at.bucket, encode(key, false));
         let resource = format!("/blob/{}/{}/{}", self.at.account, self.at.bucket, key);
         let expiry = now.to_offset(time::UtcOffset::UTC) + time::Duration::seconds(SIGNED_FOR_SECONDS as i64);
         let https = self.at.endpoint.starts_with("https://");
-        let sas = azure_sas(&resource, &stamp(expiry), https, self.secret.expose());
+        let sas = azure_sas(&resource, permissions, &stamp(expiry), https, self.secret.expose());
         let mut pairs: Vec<String> = query
             .iter()
             .map(|(k, v)| format!("{}={}", encode(k, true), encode(v, true)))
@@ -440,12 +449,12 @@ fn stamp(at: time::OffsetDateTime) -> String {
     )
 }
 
-/// The query of an Azure service shared access signature that lets its holder create and write the one blob `resource`
-/// (/blob/<account>/<container>/<blob>) until `expiry`, signed with the account key.
-pub fn azure_sas(resource: &str, expiry: &str, https: bool, account_key: &str) -> String {
+/// The query of an Azure service shared access signature that lets its holder do `permissions` (cw: create and write;
+/// r: read) to the one blob `resource` (/blob/<account>/<container>/<blob>) until `expiry`, signed with the account key.
+pub fn azure_sas(resource: &str, permissions: &str, expiry: &str, https: bool, account_key: &str) -> String {
     let protocol = if https { "https" } else { "" };
     let to_sign = [
-        "cw",
+        permissions,
         "",
         expiry,
         resource,
@@ -469,7 +478,7 @@ pub fn azure_sas(resource: &str, expiry: &str, https: bool, account_key: &str) -
     let signature = base64::engine::general_purpose::STANDARD.encode(hmac(&key, to_sign.as_bytes()));
     let protocol = if https { "&spr=https" } else { "" };
     format!(
-        "se={}&sp=cw{protocol}&sv={AZURE_VERSION}&sr=b&sig={}",
+        "se={}&sp={permissions}{protocol}&sv={AZURE_VERSION}&sr=b&sig={}",
         encode(expiry, true),
         encode(&signature, true)
     )
@@ -760,9 +769,21 @@ mod tests {
     }
 
     #[test]
+    fn an_input_is_read_with_a_signature_that_lets_it_read_that_blob_alone() {
+        let now = at(1_797_501_600);
+        let url = azure("azure-blob:https://teamacct.blob.core.windows.net/runs/p").read("p/data/a.csv", now);
+        assert!(
+            url.starts_with("https://teamacct.blob.core.windows.net/runs/p/data/a.csv?se="),
+            "{url}"
+        );
+        assert!(url.contains("&sp=r&spr=https&"), "{url}");
+        assert!(!url.contains("sp=cw"), "{url}");
+    }
+
+    #[test]
     fn an_azure_sas_matches_the_one_the_azure_cli_signs() {
         assert_eq!(
-            azure_sas("/blob/teamacct/runs/p/orders/o 1/output.tar", "2026-12-15T11:00:00Z", true, AZURE_KEY),
+            azure_sas("/blob/teamacct/runs/p/orders/o 1/output.tar", "cw", "2026-12-15T11:00:00Z", true, AZURE_KEY),
             "se=2026-12-15T11%3A00%3A00Z&sp=cw&spr=https&sv=2026-04-06&sr=b&sig=LRPID%2Bmad8bZLiEWB42fs%2Bd0pK5%2Bo5C4Yz5MdChKHa8%3D"
         );
     }
