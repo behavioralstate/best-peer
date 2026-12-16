@@ -217,6 +217,7 @@ pub struct Parts {
     tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     buffer: Vec<u8>,
     part_bytes: usize,
+    sent: bool,
 }
 
 impl Parts {
@@ -225,10 +226,12 @@ impl Parts {
             tx,
             buffer: Vec::with_capacity(part_bytes.min(1 << 20)),
             part_bytes,
+            sent: false,
         }
     }
 
     fn send(&mut self, part: Vec<u8>) -> std::io::Result<()> {
+        self.sent = true;
         self.tx
             .blocking_send(part)
             .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))
@@ -236,7 +239,10 @@ impl Parts {
 
     pub fn finish(mut self) -> std::io::Result<()> {
         let last = std::mem::take(&mut self.buffer);
-        self.send(last)
+        match last.is_empty() && self.sent {
+            true => Ok(()),
+            false => self.send(last),
+        }
     }
 }
 
@@ -611,6 +617,26 @@ pub fn unpack_target(key: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parts_of(bytes: usize, part_bytes: usize) -> Vec<usize> {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let mut parts = Parts::new(tx, part_bytes);
+        parts.write_all(&vec![7u8; bytes]).unwrap();
+        parts.finish().unwrap();
+        let mut sizes = Vec::new();
+        while let Ok(part) = rx.try_recv() {
+            sizes.push(part.len());
+        }
+        sizes
+    }
+
+    #[test]
+    fn an_archive_that_fills_its_last_part_exactly_sends_no_empty_part_after_it() {
+        assert_eq!(parts_of(2048, 1024), vec![1024, 1024]);
+        assert_eq!(parts_of(2560, 1024), vec![1024, 1024, 512]);
+        assert_eq!(parts_of(512, 1024), vec![512]);
+        assert_eq!(parts_of(0, 1024), vec![0]);
+    }
 
     #[tokio::test]
     async fn an_input_at_an_address_the_node_does_not_allow_tells_the_renter_no_setting_of_the_node() {
