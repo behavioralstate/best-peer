@@ -670,6 +670,104 @@ async fn an_output_the_door_sends_to_the_teams_azure_container_is_written_as_blo
 }
 
 #[tokio::test]
+async fn a_block_the_teams_azure_container_keeps_refusing_fails_the_output_and_nothing_is_committed_or_aborted() {
+    let up = up_with_azure_store().await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("azure-blob:{}/teamacct/runs", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.fail_own_puts(100);
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_REFUSED);
+    assert!(up.fake.received("CompleteJobOutput").is_empty());
+    assert_eq!(up.fake.own_log(), vec!["refused".to_string(); 3]);
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_block_list_the_teams_azure_container_refuses_fails_the_output_and_nothing_is_aborted() {
+    let up = up_with_azure_store().await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("azure-blob:{}/teamacct/runs", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.refuse_own_commit();
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_REFUSED);
+    assert!(up.fake.received("CompleteJobOutput").is_empty());
+    assert_eq!(
+        up.fake.own_log(),
+        vec![
+            "block:1".to_string(),
+            "commit refused:runs/orders/order-1/output.tar".to_string()
+        ]
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_upload_to_the_teams_azure_container_past_its_window_is_late_and_nothing_is_aborted() {
+    let up = up_with_azure_store().await;
+    up.fake.answer_outputs_in_own_store(
+        &format!("azure-blob:{}/teamacct/runs", up.fake.url),
+        "runs/orders/order-1/output.tar",
+    );
+    up.fake.set_output_seconds(1);
+    up.fake.delay_own_completion(Duration::from_secs(4));
+    let container = up.run("order-1", DISK).await;
+    write_output(&up, &container, &[("model.bin", b"weights")]);
+    up.engine.exit(&container, 0, "").unwrap();
+    let failed = up.until_received("FailJobOutput").await;
+    assert_eq!(failed["Reason"], OUTPUT_LATE);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(
+        up.fake
+            .own_log()
+            .iter()
+            .all(|l| l.starts_with("block:") || l.starts_with("commit:")),
+        "{:?}",
+        up.fake.own_log()
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_output_the_door_sends_to_another_azure_container_or_account_fails_and_nothing_is_written() {
+    for (store, key) in [
+        ("azure-blob:{}/teamacct/other/team", "team/orders/order-1/output.tar"),
+        ("azure-blob:{}/otheracct/runs/team", "team/orders/order-1/output.tar"),
+        (
+            "s3:{}/teamacct/runs/team?region=us-east-1",
+            "team/orders/order-1/output.tar",
+        ),
+        (
+            "azure-blob:{}/teamacct/runs/team",
+            "elsewhere/orders/order-1/output.tar",
+        ),
+    ] {
+        let up = up_with_store("azure-blob:{door}/teamacct/runs/team", "teamacct", AZURE_ACCOUNT_KEY).await;
+        up.fake
+            .answer_outputs_in_own_store(&store.replace("{}", &up.fake.url), key);
+        let container = up.run("order-1", DISK).await;
+        write_output(&up, &container, &[("model.bin", b"weights")]);
+        up.engine.exit(&container, 0, "").unwrap();
+        let failed = up.until_received("FailJobOutput").await;
+        assert_eq!(
+            failed["Reason"], "the node holds no key for the store its door named for the output",
+            "{store} {key}"
+        );
+        assert!(up.fake.own_log().is_empty(), "{store} {key}");
+        up.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the_node_and_told_with_its_size_and_hash()
 {
     let up = up_with_own_store("s3:{door}/team/runs").await;
@@ -901,7 +999,7 @@ async fn an_upload_to_the_teams_store_past_its_window_is_aborted_and_the_output_
 async fn an_output_the_door_sends_to_a_store_the_node_holds_no_key_for_fails_and_nothing_is_written() {
     let up = up_with_own_store("s3:{door}/team/runs").await;
     up.fake.answer_outputs_in_own_store(
-        &format!("{}/team/other?region=us-east-1", up.fake.url),
+        &format!("s3:{}/team/other?region=us-east-1", up.fake.url),
         "other/orders/order-1/output.tar",
     );
     let container = up.run("order-1", DISK).await;

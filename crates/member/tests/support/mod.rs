@@ -76,6 +76,7 @@ struct Inner {
     own_open_delay: Option<std::time::Duration>,
     own_aborts_hang: bool,
     own_completion_cut: bool,
+    own_commit_refused: bool,
     own_puts_hang: bool,
     latest: Option<(u16, String)>,
     latest_asked: usize,
@@ -307,6 +308,10 @@ impl FakePlatform {
 
     pub fn delay_own_open(&self, by: std::time::Duration) {
         self.inner.lock().unwrap().own_open_delay = Some(by);
+    }
+
+    pub fn refuse_own_commit(&self) {
+        self.inner.lock().unwrap().own_commit_refused = true;
     }
 
     pub fn cut_own_completion(&self) {
@@ -652,6 +657,16 @@ async fn own_blob(
             .unwrap_or_default()
             .to_string()
     };
+    let hang = method == axum::http::Method::PUT && value("comp") == "block" && inner.lock().unwrap().own_puts_hang;
+    if hang {
+        std::future::pending::<()>().await;
+    }
+    let delay = (value("comp") == "blocklist")
+        .then(|| inner.lock().unwrap().own_complete_delay)
+        .flatten();
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
+    }
     let mut i = inner.lock().unwrap();
     i.own_queries.push(query.clone());
     if value("sig").is_empty() || value("sp") != "cw" || value("sr") != "b" {
@@ -659,6 +674,15 @@ async fn own_blob(
     }
     let key = key.strip_prefix("runs/").map(str::to_string).unwrap_or(key);
     match (method.as_str(), value("comp").as_str()) {
+        ("PUT", "block") if i.own_put_failures > 0 => {
+            i.own_put_failures -= 1;
+            i.own_log.push("refused".to_string());
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        ("PUT", "blocklist") if i.own_commit_refused => {
+            i.own_log.push(format!("commit refused:{key}"));
+            StatusCode::FORBIDDEN.into_response()
+        }
         ("PUT", "block") => {
             let id = value("blockid")
                 .replace("%3D", "=")
@@ -679,7 +703,10 @@ async fn own_blob(
             i.own_completed = Some(String::from_utf8_lossy(&body).to_string());
             StatusCode::CREATED.into_response()
         }
-        _ => StatusCode::BAD_REQUEST.into_response(),
+        (other, _) => {
+            i.own_log.push(format!("{} {}", other.to_lowercase(), key));
+            StatusCode::BAD_REQUEST.into_response()
+        }
     }
 }
 
