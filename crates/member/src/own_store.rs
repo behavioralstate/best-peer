@@ -13,6 +13,7 @@ pub const DEFAULT_REGION: &str = "us-east-1";
 pub const SMALLEST_PART: u64 = 5 << 20;
 pub const SIGNED_FOR_SECONDS: u64 = 3600;
 pub const NOT_THIS_STORE: &str = "the node holds no key for the store its door named for the output";
+pub const LAND_NOT_THIS_STORE: &str = "not stored: the node holds no key for the store its door named for it";
 /// The Azure Blob service version the member's shared access signatures are written for.
 pub const AZURE_VERSION: &str = "2026-04-06";
 
@@ -232,6 +233,12 @@ pub struct Commit {
     pub body: String,
 }
 
+/// What writing one object whole in one request sends: its URL, and the headers the store needs with it.
+pub struct Single {
+    pub url: String,
+    pub headers: &'static [(&'static str, &'static str)],
+}
+
 impl OwnStore {
     /// The store the machine names with its key: all three settings, or none of them. An S3 store's key id is its access key
     /// id and its key the secret; an Azure container's key id is its storage account's name and its key the account key.
@@ -361,6 +368,21 @@ impl OwnStore {
         match self.at.kind {
             Kind::S3 => status == 200 && !body.contains("<Error>"),
             Kind::AzureBlob => status == 201,
+        }
+    }
+
+    /// The request that writes `key` whole in one go: a presigned PUT on S3 (5 GiB at most), a Put Blob on Azure (5000 MiB at
+    /// most), which must name the blob's type.
+    pub fn single(&self, key: &str, now: time::OffsetDateTime) -> Single {
+        match self.at.kind {
+            Kind::S3 => Single {
+                url: self.s3_url("PUT", key, &[], now),
+                headers: &[],
+            },
+            Kind::AzureBlob => Single {
+                url: self.azure_url(key, &[], now),
+                headers: &[("x-ms-blob-type", "BlockBlob")],
+            },
         }
     }
 

@@ -2115,6 +2115,69 @@ async fn a_file_renamed_into_land_is_stored_while_the_job_runs_and_leaves_the_di
 }
 
 #[tokio::test]
+async fn a_file_the_door_sends_to_the_teams_azure_container_is_written_whole_by_the_node_with_its_own_key() {
+    let up = up_with_azure_store().await;
+    up.fake
+        .answer_landings_in_own_store(&format!("azure-blob:{}/teamacct/runs", up.fake.url), "landed/order-1/");
+    let (_, land) = up_landing(&up, "order-1").await;
+    landed_file(&land, "model.bin", b"the team's weights");
+
+    let complete = up.until_received("CompleteJobLanding").await;
+    assert_eq!(complete["Upload"], "upload-model.bin");
+    assert_eq!(complete["Sha256"], sha256(b"the team's weights"));
+    assert_eq!(
+        up.fake.own_single("landed/order-1/model.bin").unwrap(),
+        b"the team's weights"
+    );
+    assert!(
+        up.fake.landed("model.bin").is_none(),
+        "nothing reaches the platform's storage"
+    );
+    assert!(up
+        .fake
+        .own_queries()
+        .iter()
+        .all(|q| q.contains("sig=") && !q.contains(AZURE_ACCOUNT_KEY)));
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_file_the_door_sends_to_the_teams_s3_bucket_is_one_signed_put() {
+    let up = up_with_own_store("s3:{door}/team?region=eu-west-1").await;
+    up.fake
+        .answer_landings_in_own_store(&format!("s3:{}/team?region=eu-west-1", up.fake.url), "landed/order-1/");
+    let (_, land) = up_landing(&up, "order-1").await;
+    landed_file(&land, "clip.mp4", b"a clip");
+
+    up.until_received("CompleteJobLanding").await;
+    assert_eq!(up.fake.own_single("landed/order-1/clip.mp4").unwrap(), b"a clip");
+    assert!(up
+        .fake
+        .own_queries()
+        .iter()
+        .all(|q| q.contains("X-Amz-Signature") && !q.contains("team-secret-never-sent")));
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_file_the_door_sends_to_a_store_the_node_holds_no_key_for_stays_and_the_logs_say_why() {
+    let up = up_with_azure_store().await;
+    up.fake
+        .answer_landings_in_own_store("azure-blob:https://other.blob.core.windows.net/runs", "landed/order-1/");
+    let (_, land) = up_landing(&up, "order-1").await;
+    landed_file(&land, "model.bin", b"kept");
+
+    assert!(
+        eventually(|| logs_of(&up)
+            .contains("/land/model.bin: not stored: the node holds no key for the store its door named for it"))
+        .await
+    );
+    assert!(up.fake.received("CompleteJobLanding").is_empty());
+    assert!(up.fake.own_log().is_empty(), "nothing written anywhere");
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn a_name_stored_is_never_taken_again_and_the_jobs_logs_say_so() {
     let up = Up::new().await;
     let (_, land) = up_landing(&up, "order-1").await;

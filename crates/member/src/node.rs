@@ -2516,7 +2516,26 @@ impl Node {
                     }
                 },
             };
-            match self.storage.put_file(&landing.url, file, bytes).await {
+            let written = match landing.store.as_ref() {
+                None => self.storage.put_file(&landing.url, file, bytes, &[]).await,
+                Some(named) => match self
+                    .settings
+                    .own_store
+                    .clone()
+                    .filter(|s| s.is(&named.url, self.settings.cleartext) && s.holds(&named.key))
+                {
+                    Some(store) => {
+                        let single = store.single(&named.key, time::OffsetDateTime::now_utc());
+                        self.storage.put_file(&single.url, file, bytes, single.headers).await
+                    }
+                    None => {
+                        tracing::warn!(%order, store = %named.url, "the door named a store, or a place in it, the node holds no key for: a file of the order's /land is not written");
+                        self.land_note(order, landed, name, crate::own_store::LAND_NOT_THIS_STORE);
+                        return self.land_later(landed, name, self.tuning.land_refused_after, true);
+                    }
+                },
+            };
+            match written {
                 Ok(hash) => {
                     sha256 = Some(hash);
                     begun = Some((landing, bytes));

@@ -541,7 +541,13 @@ impl Storage {
             .map(str::to_string))
     }
 
-    pub async fn put_file(&self, url: &str, mut file: std::fs::File, bytes: u64) -> Result<String, String> {
+    pub async fn put_file(
+        &self,
+        url: &str,
+        mut file: std::fs::File,
+        bytes: u64,
+        headers: &[(&str, &str)],
+    ) -> Result<String, String> {
         if !self.cleartext.allows(url) {
             return Err(
                 "a file's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
@@ -581,13 +587,12 @@ impl Storage {
             rx.recv().await.map(|chunk| (chunk, rx))
         }));
         let bound = self.stall + Duration::from_secs(bytes / FILE_CHUNK as u64);
+        let request = headers.iter().fold(self.client.put(url), |request, (name, value)| {
+            request.header(*name, *value)
+        });
         let response = tokio::time::timeout(
             bound,
-            self.client
-                .put(url)
-                .header(reqwest::header::CONTENT_LENGTH, bytes)
-                .body(body)
-                .send(),
+            request.header(reqwest::header::CONTENT_LENGTH, bytes).body(body).send(),
         )
         .await
         .map_err(|_| "the store did not take the file in time".to_string())?

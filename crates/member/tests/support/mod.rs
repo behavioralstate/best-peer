@@ -70,6 +70,8 @@ struct Inner {
     own_log: Vec<String>,
     own_parts: std::collections::BTreeMap<u32, Vec<u8>>,
     own_completed: Option<String>,
+    own_landings: Option<(String, String)>,
+    own_singles: HashMap<String, Vec<u8>>,
     own_queries: Vec<String>,
     own_put_failures: usize,
     own_complete_delay: Option<std::time::Duration>,
@@ -296,6 +298,16 @@ impl FakePlatform {
 
     pub fn answer_outputs_in_own_store(&self, store: &str, key: &str) {
         self.inner.lock().unwrap().own_store = Some((store.to_string(), key.to_string()));
+    }
+
+    /// Answer each landing with this store and the key the prefix and the file's name make.
+    pub fn answer_landings_in_own_store(&self, store: &str, prefix: &str) {
+        self.inner.lock().unwrap().own_landings = Some((store.to_string(), prefix.to_string()));
+    }
+
+    /// A whole object the node wrote to its own store in one request, by its key in the bucket or container.
+    pub fn own_single(&self, key: &str) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap().own_singles.get(key).cloned()
     }
 
     pub fn fail_own_puts(&self, times: usize) {
@@ -552,7 +564,11 @@ async fn command(
         "BeginJobLanding" => {
             let host = header(&headers, "host").unwrap_or_default();
             let name = begun_name.clone();
-            let said = serde_json::json!({ "upload": format!("upload-{name}"), "url": format!("http://{host}/store/land/{name}") });
+            let landings = inner.lock().unwrap().own_landings.clone();
+            let said = match landings {
+                Some((store, prefix)) => serde_json::json!({ "upload": format!("upload-{name}"), "store": { "url": store, "key": format!("{prefix}{name}") } }),
+                None => serde_json::json!({ "upload": format!("upload-{name}"), "url": format!("http://{host}/store/land/{name}") }),
+            };
             let id = envelope_id.clone();
             (
                 201,
@@ -646,6 +662,7 @@ async fn own_blob(
     method: axum::http::Method,
     Path(key): Path<String>,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     use base64::Engine as _;
@@ -701,6 +718,11 @@ async fn own_blob(
         ("PUT", "blocklist") => {
             i.own_log.push(format!("commit:{key}"));
             i.own_completed = Some(String::from_utf8_lossy(&body).to_string());
+            StatusCode::CREATED.into_response()
+        }
+        ("PUT", "") if header(&headers, "x-ms-blob-type").as_deref() == Some("BlockBlob") => {
+            i.own_log.push(format!("single:{key}"));
+            i.own_singles.insert(key, body.to_vec());
             StatusCode::CREATED.into_response()
         }
         (other, _) => {
@@ -771,6 +793,11 @@ async fn own_store(
             i.own_put_failures -= 1;
             i.own_log.push("refused".to_string());
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        "PUT" if !has("uploadId") => {
+            i.own_log.push(format!("single:{key}"));
+            i.own_singles.insert(key, body.to_vec());
+            StatusCode::OK.into_response()
         }
         "PUT" if value("uploadId") == "up-1" => {
             let part: u32 = value("partNumber").parse().unwrap_or(0);

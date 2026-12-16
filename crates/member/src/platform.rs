@@ -77,10 +77,12 @@ pub struct DoorStore {
     pub key: String,
 }
 
+/// Where a file of /land goes: the platform's presigned url, or the node's own store and the key in it, which the node writes itself.
 #[derive(Clone)]
 pub struct Landing {
     pub upload: String,
     pub url: String,
+    pub store: Option<DoorStore>,
 }
 
 pub enum Credential {
@@ -362,15 +364,31 @@ impl Platform {
             .command_answered("begin-job-landing", "BeginJobLanding", data, true)
             .await
         {
-            (Sent::Accepted, Some(body)) => match (body["answer"]["upload"].as_str(), body["answer"]["url"].as_str()) {
-                (Some(upload), Some(url)) if !upload.is_empty() && !url.is_empty() => Ok(Landing {
-                    upload: upload.to_string(),
-                    url: url.to_string(),
-                }),
-                _ => Err(Sent::Unanswered(
-                    "the platform's upload for a landed file named no upload or no url".into(),
-                )),
-            },
+            (Sent::Accepted, Some(body)) => {
+                let answer = &body["answer"];
+                let store = match (answer["store"]["url"].as_str(), answer["store"]["key"].as_str()) {
+                    (Some(url), Some(key)) if !url.is_empty() && !key.is_empty() => Some(DoorStore {
+                        url: url.to_string(),
+                        key: key.to_string(),
+                    }),
+                    _ => None,
+                };
+                match (answer["upload"].as_str(), answer["url"].as_str()) {
+                    (Some(upload), _) if !upload.is_empty() && store.is_some() => Ok(Landing {
+                        upload: upload.to_string(),
+                        url: String::new(),
+                        store,
+                    }),
+                    (Some(upload), Some(url)) if !upload.is_empty() && !url.is_empty() => Ok(Landing {
+                        upload: upload.to_string(),
+                        url: url.to_string(),
+                        store: None,
+                    }),
+                    _ => Err(Sent::Unanswered(
+                        "the platform's upload for a landed file named no upload, or neither a url nor a store".into(),
+                    )),
+                }
+            }
             (Sent::Accepted, None) => Err(Sent::Unanswered(
                 "the platform's upload for a landed file could not be read".into(),
             )),
