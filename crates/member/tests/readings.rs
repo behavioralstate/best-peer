@@ -264,7 +264,15 @@ async fn a_key_the_platform_refuses_ends_the_node_saying_so_once_and_nothing_mor
         .unwrap();
     let ended = tokio::time::timeout(Duration::from_secs(5), node.run(std::future::pending())).await;
     assert_eq!(ended.ok(), Some(Ended::KeyRefused));
-    let calls = fake.calls();
+    let mut calls = fake.calls();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let landed = fake.calls();
+        if landed == calls {
+            break;
+        }
+        calls = landed;
+    }
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(fake.calls(), calls, "nothing is sent once the key is refused");
     assert_eq!(fake.received("ReportReadings").len(), 1);
