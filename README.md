@@ -250,7 +250,8 @@ npx -y @behavioralstate/best-validate http://127.0.0.1:7777
 
 Or take a [release](https://github.com/behavioralstate/best-peer/releases), as in [Try it on your machine](#try-it-on-your-machine),
 with `install.sh` or `install.ps1` or by hand: one binary per machine (Linux x86_64 on glibc 2.35 or newer; Windows
-x86_64; macOS Apple silicon), with `SHA256SUMS` and a build provenance attestation
+x86_64; macOS Apple silicon), with `SHA256SUMS` signed by best-peer's release key (`SHA256SUMS.sig`, checked by
+`install-member.sh`) and a build provenance attestation
 (`gh attestation verify <archive> --repo behavioralstate/best-peer`).
 `best-peer --version` says which it is; `best-peer --help` lists the commands, and `--help` after any of them
 (`best-peer approve --help`, `best-peer hold --help`) says what it takes.
