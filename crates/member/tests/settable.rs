@@ -442,7 +442,7 @@ async fn an_emptied_object_goes_back_to_the_machines_own_value() {
 async fn the_change_waits_while_an_order_runs_with_waiting_told_and_takes_nothing_from_it() {
     let u = up(&[]).await;
     record(&u.data, "order-1", Some("container-1"));
-    u.readings_times(6, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
+    u.readings_times(6, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })).await;
     assert_eq!(u.file(), None);
     assert_eq!(u.waiting(), vec![false, true, true, true, true, true]);
     let last = u.fake.received("ReportReadings").last().unwrap().data().clone();
