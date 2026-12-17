@@ -28,9 +28,14 @@ Installs or upgrades best-peer, and runs `best-peer member` as the systemd servi
 best-peer's disk helper and the root side of the member's upgrades.
 
   curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download/install-member.sh | sudo sh
-  ... | sudo sh -s -- --build <sha>
+  ... | sudo sh -s -- --version <x.y.z>
 
---build <sha>  installs only when that build is the latest released, and refuses otherwise
+--version <x.y.z>  installs that release of best-peer's, not the latest
+--build <sha>      installs only when that build is the release's, and refuses otherwise
+
+Every release's SHA256SUMS is signed by best-peer's release key, which this installer holds and keeps in
+/etc/best-peer-member/release-key.pem: nothing is installed from a release whose signature does not match it, and
+the node's own upgrades check every later release against the key kept there.
 
 BEST_PEER_MEMBER_RELEASES names another place the releases are read from (https, or http on this machine's loopback):
 its latest, SHA256SUMS, install-member.sh and the Linux archive.
@@ -38,8 +43,18 @@ USAGE
 }
 
 build=""
+version=""
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--version)
+		[ $# -ge 2 ] || fail "--version takes a release's version, as 0.0.45"
+		version="$2"
+		shift 2
+		;;
+	--version=*)
+		version="${1#--version=}"
+		shift
+		;;
 	--build)
 		[ $# -ge 2 ] || fail "--build takes a build's sha"
 		build="$2"
@@ -59,7 +74,7 @@ done
 
 [ "$(id -u)" = 0 ] || fail "run it as root (sudo sh)"
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || fail "best-peer member is released for Linux on x86_64 only"
-for tool in curl tar sha256sum cmp awk systemctl useradd usermod install getent runuser; do
+for tool in curl tar sha256sum openssl cmp awk systemctl useradd usermod install getent runuser; do
 	command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed and is not installed"
 done
 getent group docker >/dev/null || fail "Docker is not installed: install Docker Engine first, then run this again"
@@ -68,6 +83,12 @@ is_sha() {
 	printf '%s' "$1" | grep -Eq '^[0-9a-f]{40}$'
 }
 [ -z "$build" ] || is_sha "$build" || fail "a build is named by its 40-character sha"
+from="$releases"
+if [ -n "$version" ]; then
+	printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || fail "--version takes a release's version, as 0.0.45, not '$version'"
+	[ -z "${BEST_PEER_MEMBER_RELEASES:-}" ] || fail "--version installs one of best-peer's own releases, and BEST_PEER_MEMBER_RELEASES names another place: unset it"
+	from="https://github.com/behavioralstate/best-peer/releases/download/v$version"
+fi
 
 version_at_least() {
 	[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]
@@ -87,8 +108,15 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 fetch() {
-	curl -fsSL --proto "$proto" --proto-redir "$proto" --max-redirs 3 --retry 3 -o "$2" "$releases/$1" || fail "could not download $releases/$1: nothing was installed"
+	curl -fsSL --proto "$proto" --proto-redir "$proto" --max-redirs 3 --retry 3 -o "$2" "$from/$1" || fail "could not download $from/$1: nothing was installed"
 }
+
+cat >"$tmp/release-key.pem" <<'KEY'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFd9H+W7IxrZ5U/0W7RtLnvAjvr0+
+we9WV5oSvtOXltOmYLZ0PU0FrFcgJQ3W3qcmnDs0b8TNqwwHHlMVIm4oIA==
+-----END PUBLIC KEY-----
+KEY
 
 checked() {
 	sum="$(awk -v f="$1" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")"
@@ -98,14 +126,17 @@ checked() {
 }
 
 fetch SHA256SUMS "$tmp/SHA256SUMS"
+fetch SHA256SUMS.sig "$tmp/SHA256SUMS.sig"
+openssl dgst -sha256 -verify "$tmp/release-key.pem" -signature "$tmp/SHA256SUMS.sig" "$tmp/SHA256SUMS" >/dev/null 2>&1 ||
+	fail "the release's SHA256SUMS is not signed by best-peer's release key: nothing was installed"
 fetch latest "$tmp/latest"
 checked latest
 latest="$(tr -d ' \r\n' <"$tmp/latest")"
-is_sha "$latest" || fail "the latest release names no build by its sha: nothing was installed"
-[ -z "$build" ] || [ "$build" = "$latest" ] || fail "build $build is not the latest released ($latest), and only the latest is installed: nothing was installed"
+is_sha "$latest" || fail "the release names no build by its sha: nothing was installed"
+[ -z "$build" ] || [ "$build" = "$latest" ] || fail "build $build is not the release's build ($latest): nothing was installed"
 build="$latest"
 
-echo "Installing best-peer build $build from $releases."
+echo "Installing best-peer build $build from $from."
 fetch "$archive" "$tmp/$archive"
 checked "$archive"
 tar -xzf "$tmp/$archive" -C "$tmp" || fail "$archive could not be unpacked: nothing was installed"
@@ -120,6 +151,7 @@ getent passwd best-peer >/dev/null || useradd --system --home-dir "$data" --shel
 usermod --groups docker best-peer
 
 install -d -m 0700 -o root -g root "$conf"
+install -m 0644 -o root -g root "$tmp/release-key.pem" "$conf/release-key.pem"
 if [ ! -e "$env_file" ]; then
 	install -m 0600 -o root -g root /dev/null "$env_file"
 	cat >"$env_file" <<ENV
@@ -236,6 +268,10 @@ checked() {
 }
 
 fetch SHA256SUMS "$tmp/SHA256SUMS" || refuse "the releases could not be reached"
+fetch SHA256SUMS.sig "$tmp/SHA256SUMS.sig" || refuse "the release's signature could not be downloaded"
+[ -f "$conf/release-key.pem" ] || refuse "this host keeps no release key in $conf: install the node again with install-member.sh"
+openssl dgst -sha256 -verify "$conf/release-key.pem" -signature "$tmp/SHA256SUMS.sig" "$tmp/SHA256SUMS" >/dev/null 2>&1 ||
+	refuse "the release's SHA256SUMS is not signed by the release key this host keeps"
 fetch latest "$tmp/latest" || refuse "the releases could not be reached"
 checked latest || refuse "the latest release's checksums do not match"
 [ "$(tr -d ' \r\n' <"$tmp/latest")" = "$wanted" ] || refuse "it is not the latest released"

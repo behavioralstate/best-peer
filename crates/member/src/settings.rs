@@ -116,6 +116,7 @@ pub struct Settings {
     store_secret: Option<Key>,
     pub runtimes: bool,
     pub update_check: bool,
+    pub upgrades_manual: bool,
     pub releases: Option<String>,
     pub disk_helper: std::path::PathBuf,
     pub data: std::path::PathBuf,
@@ -379,6 +380,15 @@ impl Settings {
                 ))
             }
         };
+        let upgrades_manual = match set("BEST_PEER_MEMBER_UPGRADES").as_deref() {
+            None | Some("door") => false,
+            Some("manual") => true,
+            Some(s) => {
+                return Err(format!(
+                    "BEST_PEER_MEMBER_UPGRADES={s:?} is neither door nor manual: manual keeps the node on its build whatever its door says, door (the default) lets it upgrade itself when its door says its account upgrades automatically"
+                ))
+            }
+        };
         let releases = set("BEST_PEER_MEMBER_RELEASES").map(|r| r.trim_end_matches('/').to_string());
         if let (true, Some(releases)) = (update_check, &releases) {
             if (!releases.starts_with("https://") && !releases.starts_with("http://")) || !cleartext.allows(releases) {
@@ -438,6 +448,7 @@ impl Settings {
             store_secret,
             runtimes,
             update_check,
+            upgrades_manual,
             releases,
             disk_helper,
             data,
@@ -1018,6 +1029,19 @@ mod tests {
             Settings::read(env(&ten)).unwrap().readings_every,
             Duration::from_secs(10)
         );
+    }
+
+    #[test]
+    fn upgrades_follow_the_door_unless_the_machine_says_manual() {
+        assert!(!Settings::read(env(&complete())).unwrap().upgrades_manual);
+        let read = |value: &str| {
+            let mut pairs = complete();
+            pairs.push(("BEST_PEER_MEMBER_UPGRADES", value));
+            Settings::read(env(&pairs))
+        };
+        assert!(!read("door").unwrap().upgrades_manual);
+        assert!(read("manual").unwrap().upgrades_manual);
+        assert!(read("automatic").unwrap_err().starts_with("BEST_PEER_MEMBER_UPGRADES"));
     }
 
     #[test]

@@ -119,6 +119,30 @@ async fn a_manual_account_or_the_nodes_own_build_neither_drains_nor_asks() {
 }
 
 #[tokio::test]
+async fn a_machine_set_to_manual_upgrades_neither_drains_nor_asks_whatever_its_door_says() {
+    let fake = FakePlatform::start().await;
+    let data = data_dir();
+    private_dir(&Path::new(&data).join("upgrade"));
+    let mut settings = settings(
+        &fake.url,
+        &[
+            ("BEST_PEER_MEMBER_DATA", &data),
+            ("BEST_PEER_MEMBER_UPGRADES", "manual"),
+        ],
+    );
+    settings.build = Some(OWN.into());
+    let node = Node::new(settings, Arc::new(card()), Arc::new(engine()), quick())
+        .await
+        .unwrap();
+    let u = Upgradable { fake, node, data };
+    for _ in 0..4 {
+        u.readings(WANTED, "automatic").await;
+    }
+    assert!(u.draining().iter().all(|d| !d));
+    assert_eq!(u.file("wanted"), None);
+}
+
+#[tokio::test]
 async fn a_node_that_runs_an_order_or_holds_its_record_drains_and_does_not_ask() {
     let u = upgradable(true, Duration::from_secs(60)).await;
     record(&u.data, "order-1", Some("container-1"));

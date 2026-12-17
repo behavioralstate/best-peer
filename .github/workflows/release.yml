@@ -3,8 +3,11 @@ name: release
 # A release is a tag `v<version>` on a commit of `main`, made by `scripts/release.sh`. The tag must say what
 # `Cargo.toml` says; the binaries must say it too. Three targets are built from the locked tree, archived with the
 # README and the licence, the Linux one with the disk helper and its units and the member's unit, summed with `latest` (the
-# release's commit) and `install-member.sh` (the member's installer), attested (SLSA build provenance) and published with notes
-# made from the release commit's message and the commits since the previous release. Run by hand (workflow_dispatch) it builds and keeps the archives
+# release's commit) and `install-member.sh` (the member's installer), the sums signed by best-peer's release key
+# (`SHA256SUMS.sig`, checked against the key the installer holds before anything is published), attested (SLSA build
+# provenance) and published with notes made from the release commit's message and the commits since the previous release.
+# The release is made as a draft and published once every file is on it, since a published release is immutable.
+# Every action is pinned by its commit. Run by hand (workflow_dispatch) it builds and keeps the archives
 # as run artifacts without publishing anything: that is how a change to this file is tried.
 
 on:
@@ -30,13 +33,13 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: The version, from Cargo.toml; a pushed tag must match it, sit on main and be the release commit
         id: version
         run: |
@@ -108,11 +111,11 @@ jobs:
       NAME: best-peer-${{ needs.check.outputs.version }}-${{ matrix.target }}
       ALIAS: best-peer-${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
       - run: cargo build --release --locked -p best-peer --target ${{ matrix.target }}
@@ -150,7 +153,7 @@ jobs:
           cp "dist/$NAME.${{ matrix.archive }}" "dist/$ALIAS.${{ matrix.archive }}"
           rm -r "dist/$ALIAS"
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.NAME }}
           path: |
@@ -167,10 +170,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -182,7 +185,19 @@ jobs:
           cd dist
           sha256sum best-peer-* latest install-member.sh > SHA256SUMS
           cat SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - name: Sign the checksums with the release key, and check the signature against the key the installer holds
+        env:
+          KEY: ${{ secrets.BEST_PEER_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEY" ]]; then echo "::error::BEST_PEER_RELEASE_KEY is not set: a release is never published unsigned"; exit 1; fi
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/release-key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/release-key.pem" -out dist/SHA256SUMS.sig dist/SHA256SUMS
+          rm -f "$RUNNER_TEMP/release-key.pem"
+          sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p' packaging/install-member.sh > "$RUNNER_TEMP/release-key.pub"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/release-key.pub" -signature dist/SHA256SUMS.sig dist/SHA256SUMS
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             dist/best-peer-*
@@ -227,15 +242,25 @@ jobs:
             echo "Every archive carries a build provenance attestation: \`gh attestation verify <archive> --repo ${GITHUB_REPOSITORY}\`."
           } > notes.md
           cat notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: best-peer ${{ needs.check.outputs.version }}
           body_path: notes.md
           files: |
             dist/best-peer-*
             dist/SHA256SUMS
+            dist/SHA256SUMS.sig
             dist/latest
             dist/install-member.sh
           fail_on_unmatched_files: true
+          draft: true
           prerelease: ${{ contains(needs.check.outputs.version, '-') }}
-          make_latest: ${{ !contains(needs.check.outputs.version, '-') }}
+      - name: Publish the release, now that every file is on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          latest=--latest
+          [[ "$VERSION" == *-* ]] && latest=--latest=false
+          gh release edit "${GITHUB_REF#refs/tags/}" --repo "$GITHUB_REPOSITORY" --draft=false "$latest"

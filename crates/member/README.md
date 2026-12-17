@@ -112,7 +112,11 @@ service](#run-as-a-service) says and installs best-peer's disk helper as [the wo
 README](../../README.md#run-as-a-service-with-the-disk-helper) says, from the latest release's Linux archive (loading
 the `loop` module when the host has not). Before it changes anything it checks the archive and `latest` against the
 release's `SHA256SUMS`, and that the release carries an `install-member.sh` that matches them, the one its upgrades run;
-the copy piped into `sh` is not checked, so take it from the release. It keeps `/etc/best-peer-member/env` when it is
+the copy piped into `sh` is not checked, so take it from the release. `SHA256SUMS` itself must be signed by
+best-peer's release key (`SHA256SUMS.sig`): the installer holds the key's public half, keeps it as
+`/etc/best-peer-member/release-key.pem`, and installs nothing from a release whose signature does not match; the
+upgrades check every later release against the key kept there, so a release that was not signed with best-peer's key
+never reaches a host, even one whose account upgrades its nodes automatically. It keeps `/etc/best-peer-member/env` when it is
 there (a door's startup script writes it first, then runs the installer) and makes one with `BEST_PEER_MEMBER_RELEASES`
 set to where it read the release when it is not; an env whose `BEST_PEER_MEMBER_DATA` is not `/var/lib/best-peer-member`
 is warned of, since the upgrades answer the node there alone. It also sets up the root side of [upgrades on their
@@ -121,7 +125,8 @@ own](#upgrades-on-their-own): the `upgrade` directory, `/usr/local/lib/best-peer
 keeping the file as it was as `daemon.json.before-best-peer`, and reloads Docker, leaving Docker's settings alone when
 they already say it, when `dockerd` is not on root's `PATH`, or when `dockerd --validate` refuses the change. Run
 again, it upgrades the host to the latest release and restarts the node, so the orders it was running end as stopped:
-do it when the node is not rented. `--build <sha>` installs only when that build is the latest. `latest`, beside the archives, names a release's build: the commit
+do it when the node is not rented. `--version <x.y.z>` installs that release instead of the latest, and `--build
+<sha>` installs only when that build is the release's. `latest`, beside the archives, names a release's build: the commit
 `best-peer member` says it runs, which is what a door names as `wanted_build`.
 
 A host may also take the binary from a release, or build it, and set it up by hand as [Run as a
@@ -145,7 +150,9 @@ puts the build back when the node, up on it, has not written `accepted` in time 
 answered in `refused`, and the node then stops draining, takes orders again and asks again after its bound (20
 minutes). The last build root put back goes with every reading (`FailedBuild`). That side is whatever installed the
 node as root, never the node: a node with no `upgrade` directory stays on its build, and logs once that its account
-upgrades its nodes automatically and how to upgrade it by hand.
+upgrades its nodes automatically and how to upgrade it by hand. A machine whose env says
+`BEST_PEER_MEMBER_UPGRADES=manual` stays on its build whatever its door says, and logs the same once for each build the
+door wants: the door cannot change that setting.
 
 ## Run as a service
 
@@ -278,6 +285,7 @@ since Docker's disk is known only once the engine answers.
 | `BEST_PEER_MEMBER_STORE_KEY` | (unset) | The store's key: an S3 secret access key, or an Azure account key. Read at start, never sent, kept or logged. |
 | `BEST_PEER_MEMBER_LOG_BOUND` | `16M` | The most of a run's output (its standard output and error) the node sends the platform; past it the rest is dropped and counted. `0` sends none. |
 | `BEST_PEER_MEMBER_UPDATE_CHECK` | `on` | Whether the node checks for a newer build: a minute after it starts and every 6 hours it reads `latest` from `BEST_PEER_MEMBER_RELEASES`, and when that names another build than its own it logs a warning naming both and how to upgrade it by hand, once for each build `latest` names; quiet while its account upgrades it on its own ([Upgrades on their own](#upgrades-on-their-own)), which this setting does not touch. `off` stops the check; a node that knows no commit it was built from makes none. |
+| `BEST_PEER_MEMBER_UPGRADES` | `door` | Whether the node upgrades itself: `door` follows its door, upgrading when its account upgrades its nodes automatically ([Upgrades on their own](#upgrades-on-their-own)); `manual` keeps it on its build whatever the door says. The door cannot change it. |
 | `BEST_PEER_MEMBER_RELEASES` | (unset) | Where the node's builds are released; unset, the node checks for no newer build. Set, it is `https://`, or `http://` on this machine's loopback (or any host with `BEST_PEER_MEMBER_CLEARTEXT=vpn`). Only `latest` is read from it, with no key, through 3 redirects at most, each held to the same rule; read only while `BEST_PEER_MEMBER_UPDATE_CHECK` is on, and refused at start then when it is neither. |
 | `BEST_PEER_MEMBER_RUNTIMES` | `on` | `off` stops the node keeping the runtimes the platform names (`get-runtimes`), so an order whose image is built on one downloads the runtime too. |
 | `BEST_PEER_MEMBER_DISK_HELPER` | `/run/best-peer-disk.sock` | The socket of best-peer's disk helper (`best-peer-disk`, installed with the node), which makes, releases and removes each order's disk; the node itself never mounts. The directory the disks are in, and the helper's largest disk and most disks, are what the helper says, never a setting of the node. A path that is not absolute refuses the start; a helper that does not answer leaves the node making no disk, said in its log at start. |

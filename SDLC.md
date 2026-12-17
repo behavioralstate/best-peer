@@ -98,7 +98,7 @@
   library is loaded at run time, which a static binary cannot do), Windows x86_64 and macOS Apple silicon, checks
   each says the version, and publishes each archive twice, byte for byte the same: under its versioned name, for
   pinning, and under a name without the version that `releases/latest/download` resolves, so the README's commands
-  name no version; with checksums, `latest` (the release's commit, the build `best-peer member` says it runs), `install-member.sh` (the member's installer), a build provenance attestation and notes made from the release commit's message
+  name no version; with checksums signed by best-peer's release key (`SHA256SUMS.sig`, the key's public half held by `install-member.sh` and kept on every host it installs; its private half is the repository's `BEST_PEER_RELEASE_KEY` secret alone, and a new key means installing every host again), `latest` (the release's commit, the build `best-peer member` says it runs), `install-member.sh` (the member's installer), a build provenance attestation and notes made from the release commit's message
   and the commits since the previous release. A release is cut when someone other than the owner will run the
   binary, or when a slice's issue says a host needs it, and it is a patch: the minor or the major goes up only when the
   owner asks for it. A change to the workflow is tried with its `workflow_dispatch`, which builds and keeps the archives as

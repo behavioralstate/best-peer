@@ -1629,7 +1629,24 @@ impl Node {
         let Some(build) = self.settings.build.clone() else {
             return;
         };
-        let automatic = answer.is_some_and(|a| a["upgrades"] == "automatic");
+        let door_automatic = answer.is_some_and(|a| a["upgrades"] == "automatic");
+        let automatic = door_automatic && !self.settings.upgrades_manual;
+        if door_automatic && self.settings.upgrades_manual {
+            if let Some(wanted) = answer
+                .and_then(|a| a["wanted_build"].as_str())
+                .filter(|w| *w != build && crate::upgrade::is_build(w))
+            {
+                let mut upgrading = self.upgrading.lock().unwrap();
+                if upgrading.told.as_deref() != Some(wanted) {
+                    tracing::warn!(
+                        wanted = %wanted,
+                        build = %build,
+                        "the node's account upgrades its nodes automatically, and this machine's BEST_PEER_MEMBER_UPGRADES=manual keeps it on its build: upgrade it by hand, when the node is not rented"
+                    );
+                    upgrading.told = Some(wanted.to_string());
+                }
+            }
+        }
         let other = answer
             .and_then(|a| a["wanted_build"].as_str())
             .filter(|w| automatic && *w != build && crate::upgrade::is_build(w))
