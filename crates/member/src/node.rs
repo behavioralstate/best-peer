@@ -350,7 +350,8 @@ struct InputsAt {
     objects: usize,
     fetched: AtomicUsize,
     bytes: AtomicU64,
-    total: u64,
+    /// The bytes of all the inputs; none when one is in the team's own store, whose size the door does not know.
+    total: Option<u64>,
 }
 
 struct Fetching {
@@ -2296,13 +2297,35 @@ impl Node {
             tracing::warn!(order = %order.id, inputs_bytes = total, disk_bytes = bytes, "the order's inputs are larger than its disk");
             return Err(INPUTS_NEED_DISK.into());
         }
+        let now = time::OffsetDateTime::now_utc();
+        for (at, item) in inputs.iter_mut().enumerate() {
+            let Some(named) = item.store.clone() else { continue };
+            match self
+                .settings
+                .own_store
+                .clone()
+                .filter(|s| s.is(&named.url, self.settings.cleartext) && s.holds(&named.key))
+            {
+                Some(store) => item.url = store.read(&named.key, now),
+                None => {
+                    tracing::warn!(order = %order.id, store = %named.url, "the door named a store, or a place in it, the node holds no key for: the order's inputs are not fetched");
+                    return Err(format!(
+                        "{INPUTS_NOT_FETCHED}: input {} of {}: {}",
+                        at + 1,
+                        inputs.len(),
+                        crate::own_store::INPUT_NOT_THIS_STORE
+                    )
+                    .into());
+                }
+            }
+        }
         let mut room = bytes;
         let mut fetched = 0u64;
         let progress = Arc::new(InputsAt {
             objects: inputs.len(),
             fetched: AtomicUsize::new(0),
             bytes: AtomicU64::new(0),
-            total,
+            total: inputs.iter().all(|i| i.bytes.is_some()).then_some(total),
         });
         self.fetching.lock().unwrap().insert(order.id.clone(), progress.clone());
         let fetching = Fetching {
@@ -2312,23 +2335,8 @@ impl Node {
         let (mut at, mut asked_again) = (0, false);
         while at < inputs.len() {
             if let Some(named) = inputs[at].store.clone() {
-                match self
-                    .settings
-                    .own_store
-                    .clone()
-                    .filter(|s| s.is(&named.url, self.settings.cleartext) && s.holds(&named.key))
-                {
-                    Some(store) => inputs[at].url = store.read(&named.key, time::OffsetDateTime::now_utc()),
-                    None => {
-                        tracing::warn!(order = %order.id, store = %named.url, "the door named a store, or a place in it, the node holds no key for: an input of the order is not fetched");
-                        return Err(format!(
-                            "{INPUTS_NOT_FETCHED}: input {} of {}: {}",
-                            at + 1,
-                            inputs.len(),
-                            crate::own_store::INPUT_NOT_THIS_STORE
-                        )
-                        .into());
-                    }
+                if let Some(store) = self.settings.own_store.as_ref() {
+                    inputs[at].url = store.read(&named.key, time::OffsetDateTime::now_utc());
                 }
             }
             match self
@@ -2357,11 +2365,14 @@ impl Node {
                     let size = inputs[at]
                         .bytes
                         .map_or_else(|| "in the team's own store".to_string(), |b| format!("{b} bytes"));
+                    let told = match (&why, &inputs[at].store) {
+                        (NotFetched::Refused, Some(_)) => crate::own_store::INPUT_READ_REFUSED.to_string(),
+                        _ => why.told(),
+                    };
                     return Err(format!(
-                        "{INPUTS_NOT_FETCHED}: input {} of {} ({size}): {}",
+                        "{INPUTS_NOT_FETCHED}: input {} of {} ({size}): {told}",
                         at + 1,
-                        inputs.len(),
-                        why.told()
+                        inputs.len()
                     )
                     .into());
                 }

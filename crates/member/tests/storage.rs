@@ -488,14 +488,15 @@ async fn an_earlier_orders_archive_in_the_teams_bucket_is_read_with_the_nodes_ow
 }
 
 #[tokio::test]
-async fn an_input_in_a_store_the_node_holds_no_key_for_fails_the_order_before_it_starts_and_reads_nothing() {
+async fn an_input_in_a_store_the_node_holds_no_key_for_fails_the_order_before_any_input_is_read() {
     let up = up_with_store_then(
         "azure-blob:{door}/teamacct/runs",
         "teamacct",
         AZURE_ACCOUNT_KEY,
         |fake| {
+            fake.offer_input("order-1", "first.csv", b"1,2\\n", false, None);
             let other = format!("azure-blob:{}/otheracct/runs", fake.url);
-            fake.offer_own_input("order-1", &other, "a.csv", "a.csv", b"1,2\n", false);
+            fake.offer_own_input("order-1", &other, "a.csv", "a.csv", b"1,2\\n", false);
         },
     )
     .await;
@@ -504,9 +505,38 @@ async fn an_input_in_a_store_the_node_holds_no_key_for_fails_the_order_before_it
     let failed = up.until_told("order-1", "JobFailed").await;
     assert_eq!(
         failed["data"]["reason"],
-        "its inputs were not fetched: input 1 of 1: the node holds no key for the store its door named for it"
+        "its inputs were not fetched: input 2 of 2: the node holds no key for the store its door named for it"
     );
-    assert!(up.fake.own_log().is_empty(), "nothing read anywhere");
+    assert!(up.fake.own_log().is_empty(), "nothing read in the store");
+    assert!(up.fake.store_keys().is_empty(), "nor the input before it");
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn a_store_input_the_store_refuses_fails_naming_the_teams_key_and_is_not_asked_again_of_the_door() {
+    let up = up_with_store_then(
+        "azure-blob:{door}/teamacct/runs",
+        "teamacct",
+        AZURE_ACCOUNT_KEY,
+        |fake| {
+            let store = format!("azure-blob:{}/teamacct/runs", fake.url);
+            fake.offer_own_input("order-1", &store, "a.csv", "a.csv", b"1,2\\n", false);
+            fake.refuse_own_reads();
+        },
+    )
+    .await;
+    up.fake.tell(1, placed_with_disk("order-1", DISK)).await;
+    failed_before_start(&up, "order-1", INPUTS_NOT_FETCHED).await;
+    let failed = up.until_told("order-1", "JobFailed").await;
+    assert_eq!(
+        failed["data"]["reason"],
+        "its inputs were not fetched: input 1 of 1 (in the team's own store): the team's own store refused the node's signed read: check that the node's store key may read under the store's prefix, and the machine's clock"
+    );
+    assert_eq!(
+        up.fake.inputs_asked().len(),
+        1,
+        "the door signed nothing, so it is not asked again"
+    );
     up.stop().await;
 }
 

@@ -74,6 +74,7 @@ struct Inner {
     own_singles: HashMap<String, Vec<u8>>,
     own_queries: Vec<String>,
     own_put_failures: usize,
+    own_reads_refused: bool,
     own_complete_delay: Option<std::time::Duration>,
     own_open_delay: Option<std::time::Duration>,
     own_aborts_hang: bool,
@@ -271,6 +272,10 @@ impl FakePlatform {
             "unpack": unpack,
         });
         i.inputs.entry(order.to_string()).or_default().push(entry);
+    }
+
+    pub fn refuse_own_reads(&self) {
+        self.inner.lock().unwrap().own_reads_refused = true;
     }
 
     pub fn hold_gets(&self, key: &str) {
@@ -706,6 +711,9 @@ async fn own_blob(
     let key = key.strip_prefix("runs/").map(str::to_string).unwrap_or(key);
     if reading {
         i.own_log.push(format!("read:{key}"));
+        if i.own_reads_refused {
+            return StatusCode::FORBIDDEN.into_response();
+        }
         return match i.own_singles.get(&key) {
             Some(data) => (StatusCode::OK, data.clone()).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),

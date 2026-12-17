@@ -437,25 +437,28 @@ largest or when it keeps as many disks as it allows, ends such an order `JobFail
 After `ImagePulled` and before the container starts:
 
 - The disk is made (a stop that comes while it is being made lets the make finish and then removes the disk, so none is orphaned), the room the runtime reports for disks checked first (never the file system under `BEST_PEER_MEMBER_DATA`, where the runtime reports one): an order whose `disk_bytes` is more than the room the runtime reads, or
-  whose inputs add up to more than `disk_bytes`, ends `JobFailed`, "its inputs need more disk than the node has free".
+  whose inputs of known size add up to more than `disk_bytes`, ends `JobFailed`, "its inputs need more disk than the node has free".
 - `get-job-inputs` (`order=`) names each input: `key`, `bytes`, `url` and `unpack`; an input in the account's own store names
   `store` (its `url` and `key`) instead of a `url`, and `bytes` only when the door knows its size. The node signs that one GET
   itself for an hour with the store's key (a presigned GET on S3, a read-only SAS on Azure), so the input's bytes and the key
-  never pass through the door; a store the node holds no key for, or a key outside its prefix, ends the order `JobFailed`,
-  "its inputs were not fetched: input <n> of <m>: the node holds no key for the store its door named for it", with nothing
-  read. An input of unknown size is bounded by the order's disk as it is written. The platform's answer is asked again
+  never pass through the door. Every such input is checked before any is fetched: a store the node holds no key for, or a
+  key outside its prefix, ends the order `JobFailed`, "its inputs were not fetched: input <n> of <m>: the node holds no key
+  for the store its door named for it", with nothing read. An input of unknown size is bounded by the order's disk as it is
+  written. A store input the store refuses (403) is not asked again of the door, which signed nothing: it ends the order with
+  "input N of M (in the team's own store): the team's own store refused the node's signed read: check that the node's store
+  key may read under the store's prefix, and the machine's clock". The platform's answer is asked again
   as the pull credential's is, within `BEST_PEER_MEMBER_PULL_BOUND`. Each input is fetched over its url, which never carries the
   node's key and is never followed through a redirect, into `/input/<key>` (files 0644, directories 0755), and its size
-  checked against the recorded `bytes`: more or fewer is a failure. An input with `unpack` is an earlier order's
+  checked against the recorded `bytes` when the door recorded them: more or fewer is a failure. An input with `unpack` is an earlier order's
   archive (`orders/<order>/output.tar`, or `output.tar.gz` from an older node, taken for gzip when its first bytes are 0x1f 0x8b and no tar header, its `ustar` at byte 257, follows) and is unpacked into `/input/orders/<order>/` while it streams, by an
   unpacker that takes regular files and directories only, a name as the bytes it is (a name that is not text packed by the node unpacks again): an entry with `..`, a leading `/`, a link, a hard link, a
   device, a FIFO or any other kind, a path through a link, or a file already there is refused; entries are bounded at 100,000
   and bytes by the order's disk. A url works for `storage.url_seconds` and a download that has begun is not cut off, so
   an input whose url the store refuses (403) is fetched again with a new one from `get-job-inputs`, the inputs already
   fetched staying; refused again, it fails. The first failure ends the order `JobFailed`, "its inputs were not fetched:
-  input N of M (B bytes): ..." with what the store answered and what to do, naming no object, since a reason reaches the
+  input N of M (B bytes): ..." (for an input of unknown size, "(in the team's own store)") with what the store answered and what to do, naming no object, since a reason reaches the
   admin feed, before `JobStarted`, and the disk is removed. While it fetches, each `report-readings` names the order in
-  `Fetching` (`Objects`, `ObjectsFetched`, `Bytes`, `TotalBytes`), told on the account's stream as `InputsFetching`, never kept.
+  `Fetching` (`Objects`, `ObjectsFetched`, `Bytes`, `TotalBytes`, null when an input's size is not known), told on the account's stream as `InputsFetching`, never kept.
 - `InputsFetched` (`objects`, `bytes`, `seconds`) is told, then the container starts.
 
 After `JobFinished`, `JobStopped` or a `JobFailed` that says `output_follows`, for an order that told `JobStarted` (and for one the platform ended `JobFinished` or `JobStopped` while the

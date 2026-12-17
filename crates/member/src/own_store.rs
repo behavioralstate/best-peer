@@ -15,6 +15,8 @@ pub const SIGNED_FOR_SECONDS: u64 = 3600;
 pub const NOT_THIS_STORE: &str = "the node holds no key for the store its door named for the output";
 pub const LAND_NOT_THIS_STORE: &str = "not stored: the node holds no key for the store its door named for it";
 pub const INPUT_NOT_THIS_STORE: &str = "the node holds no key for the store its door named for it";
+pub const INPUT_READ_REFUSED: &str =
+    "the team's own store refused the node's signed read: check that the node's store key may read under the store's prefix, and the machine's clock";
 /// The Azure Blob service version the member's shared access signatures are written for.
 pub const AZURE_VERSION: &str = "2026-04-06";
 
