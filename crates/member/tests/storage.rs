@@ -513,6 +513,43 @@ async fn an_input_in_a_store_the_node_holds_no_key_for_fails_the_order_before_an
 }
 
 #[tokio::test]
+async fn inputs_whose_size_the_door_does_not_know_are_told_with_no_total() {
+    let up = up_with_store_then(
+        "azure-blob:{door}/teamacct/runs",
+        "teamacct",
+        AZURE_ACCOUNT_KEY,
+        |fake| {
+            fake.offer_input("order-1", "first.bin", &[1u8; 4000], false, None);
+            fake.offer_input("order-1", "second.bin", &[2u8; 5000], false, None);
+            let store = format!("azure-blob:{}/teamacct/runs", fake.url);
+            fake.offer_own_input("order-1", &store, "third.csv", "third.csv", b"1,2\n", false);
+            fake.hold_gets("second.bin");
+        },
+    )
+    .await;
+    up.fake.tell(1, placed_with_disk("order-1", DISK)).await;
+    let told_at_one = || {
+        up.fake
+            .received("ReportReadings")
+            .iter()
+            .filter_map(|r| r.data()["Fetching"].as_array().cloned())
+            .find(|f| f[0]["ObjectsFetched"] == 1)
+    };
+    assert!(eventually(|| told_at_one().is_some()).await);
+    let told = told_at_one().unwrap();
+    assert_eq!(told[0]["Objects"], 3);
+    assert_eq!(told[0]["Bytes"], 4000);
+    assert!(
+        told[0].get("TotalBytes").is_some_and(|v| v.is_null()),
+        "one input's size is not known, so there is no total, never the sum of the others: {}",
+        told[0]
+    );
+    up.fake.release_gets();
+    up.until_told("order-1", "InputsFetched").await;
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn a_store_input_the_store_refuses_fails_naming_the_teams_key_and_is_not_asked_again_of_the_door() {
     let up = up_with_store_then(
         "azure-blob:{door}/teamacct/runs",
