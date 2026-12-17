@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::node::{
+use windlet_node_member::node::{
     INPUTS_NEED_DISK, INPUTS_NOT_FETCHED, NODE_RESTARTED, NO_DISK, OUTPUT_LARGER, OUTPUT_LATE, OUTPUT_REFUSED,
     PROBE_DISK,
 };
-use best_peer_member::Node;
-use best_peer_runtime::{ContainerId, Network, Runtime};
+use windlet_node_member::Node;
+use windlet_node_runtime::{ContainerId, Network, Runtime};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
@@ -21,10 +21,10 @@ const DISK: u64 = 1 << 20;
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     data: String,
     stop: Option<oneshot::Sender<()>>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 impl Up {
@@ -32,19 +32,19 @@ impl Up {
         Self::over(Arc::new(engine()), data_dir(), |_| {}).await
     }
 
-    async fn tuned(tuning: best_peer_member::Tuning) -> Self {
+    async fn tuned(tuning: windlet_node_member::Tuning) -> Self {
         let engine = Arc::new(engine());
         let runtime: Arc<dyn Runtime> = engine.clone();
         Self::tuned_over(engine, runtime, data_dir(), &[], |_| {}, tuning).await
     }
 
-    async fn over(engine: Arc<best_peer_runtime::Fake>, data: String, before: impl FnOnce(&FakePlatform)) -> Self {
+    async fn over(engine: Arc<windlet_node_runtime::Fake>, data: String, before: impl FnOnce(&FakePlatform)) -> Self {
         let runtime: Arc<dyn Runtime> = engine.clone();
         Self::through(engine, runtime, data, before).await
     }
 
     async fn through(
-        engine: Arc<best_peer_runtime::Fake>,
+        engine: Arc<windlet_node_runtime::Fake>,
         runtime: Arc<dyn Runtime>,
         data: String,
         before: impl FnOnce(&FakePlatform),
@@ -53,7 +53,7 @@ impl Up {
     }
 
     async fn configured(
-        engine: Arc<best_peer_runtime::Fake>,
+        engine: Arc<windlet_node_runtime::Fake>,
         runtime: Arc<dyn Runtime>,
         data: String,
         extra: &[(&str, &str)],
@@ -63,12 +63,12 @@ impl Up {
     }
 
     async fn tuned_over(
-        engine: Arc<best_peer_runtime::Fake>,
+        engine: Arc<windlet_node_runtime::Fake>,
         runtime: Arc<dyn Runtime>,
         data: String,
         extra: &[(&str, &str)],
         before: impl FnOnce(&FakePlatform),
-        tuning: best_peer_member::Tuning,
+        tuning: windlet_node_member::Tuning,
     ) -> Self {
         let fake = FakePlatform::start().await;
         before(&fake);
@@ -76,7 +76,7 @@ impl Up {
             .iter()
             .map(|(k, v)| (*k, v.replace("{door}", &fake.url)))
             .collect();
-        let mut vars = vec![("BEST_PEER_MEMBER_DATA", data.as_str())];
+        let mut vars = vec![("WINDLET_NODE_MEMBER_DATA", data.as_str())];
         vars.extend(extra.iter().map(|(k, v)| (*k, v.as_str())));
         let node = Node::new(settings(&fake.url, &vars), Arc::new(card()), runtime, tuning)
             .await
@@ -229,9 +229,9 @@ async fn an_order_with_a_disk_runs_with_its_inputs_read_only_and_its_output_writ
     );
     assert_eq!(
         spec.confinement,
-        best_peer_runtime::Confinement {
+        windlet_node_runtime::Confinement {
             memory_bytes: spec.confinement.memory_bytes,
-            ..best_peer_runtime::Confinement::default()
+            ..windlet_node_runtime::Confinement::default()
         },
         "the same closed box as an order with no disk"
     );
@@ -599,7 +599,7 @@ async fn an_input_the_store_no_longer_has_fails_the_order_before_it_starts() {
 async fn an_archive_with_a_parent_an_absolute_path_a_link_or_a_device_fails_the_order_and_writes_nothing_outside() {
     let hostile: Vec<Vec<u8>> = vec![
         gz(|b| entry(b, "../escape", tar::EntryType::Regular, None, b"x")),
-        gz(|b| entry(b, "/tmp/best-peer-member-escape", tar::EntryType::Regular, None, b"x")),
+        gz(|b| entry(b, "/tmp/windlet-node-member-escape", tar::EntryType::Regular, None, b"x")),
         gz(|b| entry(b, "l", tar::EntryType::Symlink, Some("/etc"), b"")),
         gz(|b| entry(b, "n", tar::EntryType::Char, None, b"")),
     ];
@@ -611,7 +611,7 @@ async fn an_archive_with_a_parent_an_absolute_path_a_link_or_a_device_fails_the_
         .await;
         up.fake.tell(1, placed_with_disk("order-1", DISK)).await;
         failed_before_start(&up, "order-1", INPUTS_NOT_FETCHED).await;
-        assert!(!std::path::Path::new("/tmp/best-peer-member-escape").exists());
+        assert!(!std::path::Path::new("/tmp/windlet-node-member-escape").exists());
         assert!(!up.engine.disk_of("order-1").join("escape").exists());
         up.stop().await;
     }
@@ -781,9 +781,9 @@ async fn up_with_store_then(store: &str, key_id: &str, key: &str, before: impl F
         runtime,
         data_dir(),
         &[
-            ("BEST_PEER_MEMBER_STORE", store),
-            ("BEST_PEER_MEMBER_STORE_KEY_ID", key_id),
-            ("BEST_PEER_MEMBER_STORE_KEY", key),
+            ("WINDLET_NODE_MEMBER_STORE", store),
+            ("WINDLET_NODE_MEMBER_STORE_KEY_ID", key_id),
+            ("WINDLET_NODE_MEMBER_STORE_KEY", key),
         ],
         before,
     )
@@ -822,7 +822,7 @@ async fn an_output_the_door_sends_to_the_teams_azure_container_is_written_as_blo
     assert_eq!(complete["Bytes"], archive.len() as u64);
     assert_eq!(
         complete["Sha256"],
-        best_peer_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&archive))
+        windlet_node_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&archive))
     );
     assert!(up
         .fake
@@ -948,7 +948,7 @@ async fn an_output_the_door_sends_to_the_teams_own_store_is_written_there_by_the
     assert_eq!(complete["Bytes"], written.len() as u64);
     assert_eq!(
         complete["Sha256"],
-        best_peer_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&written))
+        windlet_node_member::own_store::hex(&<sha2::Sha256 as sha2::Digest>::digest(&written))
     );
     assert_eq!(
         complete["Files"],
@@ -1387,7 +1387,7 @@ async fn an_upload_a_restart_found_is_begun_again_from_the_disk_and_its_end_fact
     std::fs::create_dir_all(disk.join("out")).unwrap();
     std::fs::write(disk.join("out/ckpt.pt"), b"checkpoint").unwrap();
     let end = json!({
-        "specversion": "1.0", "id": "end-fact-1", "source": format!("best-peer-member/{NODE}"), "type": "JobFinished",
+        "specversion": "1.0", "id": "end-fact-1", "source": format!("windlet-node-member/{NODE}"), "type": "JobFinished",
         "correlationid": "order-1", "data": { "job": "order-1", "order": "order-1", "peer": NODE, "exit_code": 0 }
     });
     record_with(
@@ -1570,7 +1570,7 @@ async fn a_path_of_exactly_256_bytes_is_listed() {
     up.stop().await;
 }
 
-fn flaky(inner: &Arc<best_peer_runtime::Fake>) -> Arc<Wrapped> {
+fn flaky(inner: &Arc<windlet_node_runtime::Fake>) -> Arc<Wrapped> {
     Arc::new(Wrapped::over(inner.clone()))
 }
 
@@ -1809,7 +1809,7 @@ async fn a_begin_the_platform_keeps_refusing_ends_with_fail_job_output_and_the_d
         inner.clone(),
         runtime,
         data_dir(),
-        &[("BEST_PEER_MEMBER_PULL_BOUND", "1s")],
+        &[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")],
         |fake| {
             for _ in 0..100 {
                 fake.answer_next("BeginJobOutput", 409, r#"{"error":{"code":"ORDER_NOT_ENDED"}}"#);
@@ -1839,7 +1839,7 @@ async fn a_begin_the_platform_cannot_answer_for_longer_than_the_pull_bound_is_st
         inner,
         runtime,
         data_dir(),
-        &[("BEST_PEER_MEMBER_PULL_BOUND", "1s")],
+        &[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")],
         |fake| {
             for _ in 0..5 {
                 fake.answer_next("BeginJobOutput", 503, "down");
@@ -1925,9 +1925,9 @@ fn placed_on_sites(order: &str, disk: u64, sites: &[&str]) -> Value {
     placed
 }
 
-async fn up_with_the_network(engine: Arc<best_peer_runtime::Fake>, data: String) -> Up {
+async fn up_with_the_network(engine: Arc<windlet_node_runtime::Fake>, data: String) -> Up {
     let runtime: Arc<dyn Runtime> = engine.clone();
-    Up::configured(engine, runtime, data, &[("BEST_PEER_MEMBER_JOB_NETWORK", "on")], |_| {}).await
+    Up::configured(engine, runtime, data, &[("WINDLET_NODE_MEMBER_JOB_NETWORK", "on")], |_| {}).await
 }
 
 fn named(up: &Up, name: &str) -> Option<ContainerId> {
@@ -1941,22 +1941,22 @@ async fn an_order_for_listed_sites_runs_closed_behind_its_own_door_with_home_on_
         .tell(1, placed_on_sites("order-1", DISK, &["pypi.org", "huggingface.co"]))
         .await;
     up.until_told("order-1", "JobStarted").await;
-    let network = best_peer_member::node::door_of("order-1");
+    let network = windlet_node_member::node::door_of("order-1");
     assert_eq!(up.engine.networks(), vec![network.clone()]);
 
     let door = up.engine.spec_of(&named(&up, &network).unwrap()).unwrap();
-    assert_eq!(door.image.0, best_peer_member::node::PROXY_IMAGE);
-    assert_eq!(door.args, vec!["/best-peer-member-proxy", "member", "proxy"]);
+    assert_eq!(door.image.0, windlet_node_member::node::PROXY_IMAGE);
+    assert_eq!(door.args, vec!["/windlet-node-member-proxy", "member", "proxy"]);
     assert_eq!(
         door.env,
         vec![(
-            "BEST_PEER_MEMBER_SITES".to_string(),
+            "WINDLET_NODE_MEMBER_SITES".to_string(),
             "pypi.org,huggingface.co".to_string()
         )]
     );
     assert!(door.devices.is_empty() && door.ports.is_empty());
     assert_eq!(door.mounts.len(), 1);
-    assert!(door.mounts[0].read_only && door.mounts[0].container == "/best-peer-member-proxy");
+    assert!(door.mounts[0].read_only && door.mounts[0].container == "/windlet-node-member-proxy");
     assert_eq!(
         door.confinement.network,
         Network::Door {
@@ -1967,13 +1967,13 @@ async fn an_order_for_listed_sites_runs_closed_behind_its_own_door_with_home_on_
     assert!(
         door.confinement.read_only_root && door.confinement.drop_capabilities && door.confinement.no_new_privileges
     );
-    assert_eq!(door.confinement.user, Some(best_peer_runtime::User::NOBODY));
+    assert_eq!(door.confinement.user, Some(windlet_node_runtime::User::NOBODY));
     assert!(door.confinement.memory_bytes.is_some() && door.confinement.pids.is_some());
 
     let job = up.engine.spec_of(&named(&up, "order-1").unwrap()).unwrap();
     assert_eq!(job.confinement.network, Network::Closed(network));
     assert!(job.confinement.read_only_root && job.confinement.drop_capabilities && job.confinement.no_new_privileges);
-    assert_eq!(job.confinement.user, Some(best_peer_runtime::User::NOBODY));
+    assert_eq!(job.confinement.user, Some(windlet_node_runtime::User::NOBODY));
     assert!(job.ports.is_empty());
     let env: std::collections::HashMap<&str, &str> = job.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     for proxy in ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"] {
@@ -2048,7 +2048,7 @@ async fn a_network_that_cannot_open_fails_the_order_before_its_job_starts() {
     let up = up_with_the_network(engine, data_dir()).await;
     up.fake.tell(1, placed_on_sites("order-1", DISK, &["pypi.org"])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NETWORK_UNOPENED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NETWORK_UNOPENED);
     assert!(up.running_now().is_empty());
     assert!(!up.types_of("order-1").iter().any(|t| t == "JobStarted"));
     assert!(eventually(|| !up.engine.disk_of("order-1").exists()).await);
@@ -2062,7 +2062,7 @@ async fn a_door_that_cannot_start_fails_the_order_and_leaves_no_network() {
     let up = up_with_the_network(engine, data_dir()).await;
     up.fake.tell(1, placed_on_sites("order-1", DISK, &["pypi.org"])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NETWORK_UNOPENED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NETWORK_UNOPENED);
     assert!(eventually(|| up.engine.networks().is_empty()).await);
     assert!(up.running_now().is_empty());
     up.stop().await;
@@ -2074,15 +2074,15 @@ async fn a_door_image_that_stalls_fails_the_order_within_the_pull_bound() {
     let gate = engine.hold_pulls();
     let runtime: Arc<dyn Runtime> = engine.clone();
     let vars = [
-        ("BEST_PEER_MEMBER_JOB_NETWORK", "on"),
-        ("BEST_PEER_MEMBER_PULL_BOUND", "2s"),
+        ("WINDLET_NODE_MEMBER_JOB_NETWORK", "on"),
+        ("WINDLET_NODE_MEMBER_PULL_BOUND", "2s"),
     ];
     let up = Up::configured(engine, runtime, data_dir(), &vars, |_| {}).await;
     up.fake.tell(1, placed_on_sites("order-1", DISK, &["pypi.org"])).await;
     assert!(eventually(|| !up.engine.pulled().is_empty()).await);
     gate.add_permits(1);
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NETWORK_UNOPENED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NETWORK_UNOPENED);
     assert!(up.running_now().is_empty());
     up.stop().await;
 }
@@ -2119,7 +2119,7 @@ async fn a_node_that_offers_no_network_fails_such_an_order_and_starts_nothing() 
     let up = Up::new().await;
     up.fake.tell(1, placed_on_sites("order-1", DISK, &["pypi.org"])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_JOB_NETWORK);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_JOB_NETWORK);
     assert!(up.running_now().is_empty() && up.engine.networks().is_empty());
     up.stop().await;
 }
@@ -2131,7 +2131,7 @@ async fn an_engine_that_does_not_hold_a_network_closed_is_offered_none_whatever_
     let up = up_with_the_network(engine, data_dir()).await;
     up.fake.tell(1, placed_on_sites("order-1", DISK, &["pypi.org"])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_JOB_NETWORK);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_JOB_NETWORK);
     let readings = up.until_received("ReportReadings").await;
     assert!(readings.get("JobNetwork").is_none());
     up.stop().await;
@@ -2144,7 +2144,7 @@ async fn a_network_this_node_does_not_know_or_one_with_no_sites_or_disk_runs_not
     unknown["data"]["network"] = json!("open");
     up.fake.tell(1, unknown).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_JOB_NETWORK);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_JOB_NETWORK);
     up.fake.tell(2, placed_on_sites("order-2", DISK, &[])).await;
     up.until_told("order-2", "JobFailed").await;
     let mut no_disk = placed_on_sites("order-3", DISK, &["pypi.org"]);
@@ -2164,19 +2164,19 @@ async fn a_network_this_node_does_not_know_or_one_with_no_sites_or_disk_runs_not
 #[tokio::test]
 async fn a_door_an_earlier_run_left_is_closed_at_start_with_its_network() {
     let (data, engine) = (data_dir(), Arc::new(engine()));
-    let network = best_peer_member::node::door_of("order-1");
-    let image = best_peer_runtime::ImageRef(best_peer_member::node::PROXY_IMAGE.into());
+    let network = windlet_node_member::node::door_of("order-1");
+    let image = windlet_node_runtime::ImageRef(windlet_node_member::node::PROXY_IMAGE.into());
     engine.pull(&image, Arc::new(|_| {})).await.unwrap();
     engine.make_closed_network(&network).await.unwrap();
     engine
-        .start(best_peer_runtime::Spec {
+        .start(windlet_node_runtime::Spec {
             image,
             args: vec![],
             env: vec![],
             devices: vec![],
             ports: vec![],
             mounts: vec![],
-            confinement: best_peer_runtime::Confinement {
+            confinement: windlet_node_runtime::Confinement {
                 network: Network::Door {
                     network: network.clone(),
                     alias: "side".into(),
@@ -2435,7 +2435,7 @@ async fn a_put_that_fails_is_tried_again_at_the_same_url_and_a_completion_that_f
 
 #[tokio::test]
 async fn what_a_failed_job_left_in_land_is_stored_after_its_end_is_told_and_before_its_disk_goes() {
-    let up = Up::tuned(best_peer_member::Tuning {
+    let up = Up::tuned(windlet_node_member::Tuning {
         call_bound: Duration::from_secs(10),
         ..quick()
     })
@@ -2459,13 +2459,13 @@ async fn what_a_failed_job_left_in_land_is_stored_after_its_end_is_told_and_befo
 
 #[tokio::test]
 async fn files_past_what_may_wait_still_land_at_the_end_when_those_waiting_land_first() {
-    let up = Up::tuned(best_peer_member::Tuning {
+    let up = Up::tuned(windlet_node_member::Tuning {
         land_refused_after: Duration::from_secs(600),
         ..quick()
     })
     .await;
     let (container, land) = up_landing(&up, "order-1").await;
-    let most = best_peer_member::landing::MOST_WAITING;
+    let most = windlet_node_member::landing::MOST_WAITING;
     let files = most + 8;
     let refusal = r#"{"error":{"code":"INVALID","message":"Bytes: the quota is full."}}"#;
     for _ in 0..most {
@@ -2508,7 +2508,7 @@ async fn a_node_that_makes_no_disk_offers_no_landing_and_fails_an_order_placed_t
 
     up.fake.tell(1, placed_to_land("order-1")).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_JOB_LAND);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_JOB_LAND);
     up.stop().await;
 }
 

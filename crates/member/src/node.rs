@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use best_peer_gpu::{DeviceId, Gpu, Host, Usage};
-use best_peer_runtime::{
+use windlet_node_gpu::{DeviceId, Gpu, Host, Usage};
+use windlet_node_runtime::{
     Confinement, ContainerId, Event, ImageRef, Isolation, Mount, Network, Progress, PullLimits, RegistryToken, Runtime,
     RuntimeError, Spec,
 };
@@ -35,7 +35,7 @@ use crate::upgrade::Upgrades;
 pub const STOPPING_GRACE: Duration = Duration::from_secs(5);
 pub const LONGEST_STOP_WAIT: Duration = Duration::from_secs(60);
 pub const UNRECORDED: &str =
-    "the node could not record its run in BEST_PEER_MEMBER_DATA, so it stopped it rather than leave it to outlive the node";
+    "the node could not record its run in WINDLET_NODE_MEMBER_DATA, so it stopped it rather than leave it to outlive the node";
 pub const HELD_UNSTOPPED: &str = "its device is still held by an order that did not stop";
 pub const HOST_MEMORY_HELD: &str =
     "the host memory this node's jobs share is held by the orders it runs: its size's host memory is not free here";
@@ -63,7 +63,7 @@ pub const INPUTS_NOT_FETCHED: &str = "its inputs were not fetched";
 pub const INPUTS_NEED_DISK: &str = "its inputs need more disk than the node has free";
 pub const NO_DISK: &str = "the node could not make the order's disk";
 pub const DISK_DIRS: [&str; 4] = ["in", "out", "work", "land"];
-pub const PROBE_DISK: &str = "best-peer-member-probe";
+pub const PROBE_DISK: &str = "windlet-node-member-probe";
 const PROBE_BYTES: u64 = 16 << 20;
 pub const HELPER_TOO_OLD: &str = "the disk helper made a disk without what this node mounts: it is older than this node. Install the helper of this node's build in its place, as root, and restart the node; until then this node makes no disk and offers no room for one, so it is given no order that names one";
 pub const NO_JOB_NETWORK: &str = "this node does not offer the network its placement named";
@@ -72,7 +72,7 @@ pub const NO_JOB_LAND: &str = "this node does not land an order's results as its
 const MOST_LAND_NOTES: usize = 100;
 pub const PROXY_IMAGE: &str =
     "gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa";
-pub const PROXY_BINARY: &str = "/best-peer-member-proxy";
+pub const PROXY_BINARY: &str = "/windlet-node-member-proxy";
 pub const WORK: &str = "/work";
 const DOOR_MEMORY: u64 = 256 << 20;
 const DOOR_PIDS: u64 = 64;
@@ -246,7 +246,7 @@ async fn whole_disks(runtime: &Arc<dyn Runtime>, bound: Duration) -> bool {
 }
 
 pub fn door_of(order: &str) -> String {
-    format!("best-peer-member-door-{order}")
+    format!("windlet-node-member-door-{order}")
 }
 
 fn behind_the_door() -> Vec<(String, String)> {
@@ -489,7 +489,7 @@ impl Node {
         let (data, name, account) = (settings.data.clone(), settings.node.clone(), settings.account.clone());
         let records = tokio::task::spawn_blocking(move || Records::open(&data, &name, &account))
             .await
-            .map_err(|e| format!("BEST_PEER_MEMBER_DATA: the node's records could not be opened: {e}"))??;
+            .map_err(|e| format!("WINDLET_NODE_MEMBER_DATA: the node's records could not be opened: {e}"))??;
         let records = Arc::new(records);
         let held_disks: Arc<Mutex<HashMap<String, u64>>> = Arc::new(Mutex::new(HashMap::new()));
         let settled: Settled = {
@@ -512,7 +512,7 @@ impl Node {
         let job_network = settings.job_network && runtime.closes_networks().await;
         if settings.job_network && !job_network {
             tracing::warn!(
-                "BEST_PEER_MEMBER_JOB_NETWORK is on, but this container engine does not hold a job's network closed: it needs Docker 26 or later, so this node offers no network"
+                "WINDLET_NODE_MEMBER_JOB_NETWORK is on, but this container engine does not hold a job's network closed: it needs Docker 26 or later, so this node offers no network"
             );
         }
         let link_mbps = (tuning.link_speed)();
@@ -597,7 +597,7 @@ impl Node {
             pull_longest_s = self.settings.pull_longest.as_secs(),
             log_bound_bytes = self.settings.log_bound_bytes,
             registries = %self.settings.registries.as_ref().map_or("*".to_string(), |r| r.join(",")),
-            "best-peer-member is on the platform"
+            "windlet-node-member is on the platform"
         );
         if !self.settings.applied.is_empty() {
             tracing::info!(
@@ -607,27 +607,27 @@ impl Node {
         }
         match &self.settings.registries {
             None => tracing::warn!(
-                "BEST_PEER_MEMBER_REGISTRIES=*: any registry is allowed, so a renter's own registry sees this host's public address and can steer its Docker, through its login or a redirect, at the host's loopback, network or cloud metadata address; name the registries instead"
+                "WINDLET_NODE_MEMBER_REGISTRIES=*: any registry is allowed, so a renter's own registry sees this host's public address and can steer its Docker, through its login or a redirect, at the host's loopback, network or cloud metadata address; name the registries instead"
             ),
             Some(list) => {
                 for named in list.iter().filter(|r| crate::image::named_by_default_port(r)) {
                     tracing::warn!(
                         registry = %named,
-                        "BEST_PEER_MEMBER_REGISTRIES names a registry with its scheme's default port: Docker reads that as a registry apart from the one without it, so this entry never matches an image written without the port; drop the port"
+                        "WINDLET_NODE_MEMBER_REGISTRIES names a registry with its scheme's default port: Docker reads that as a registry apart from the one without it, so this entry never matches an image written without the port; drop the port"
                     );
                 }
             }
         }
         if self.settings.smallest_size_set {
             tracing::warn!(
-                "BEST_PEER_MEMBER_SMALLEST_SIZE is no longer read: a card sells as every size it and the node meet and as its GPU model's offer, so no card is kept for a larger size; remove the setting"
+                "WINDLET_NODE_MEMBER_SMALLEST_SIZE is no longer read: a card sells as every size it and the node meet and as its GPU model's offer, so no card is kept for a larger size; remove the setting"
             );
         }
         if self.settings.job_memory_bytes < SMALLEST_FLOOR {
             tracing::warn!(
                 job_memory_bytes = self.settings.job_memory_bytes,
                 smallest_floor_bytes = SMALLEST_FLOOR,
-                "BEST_PEER_MEMBER_JOB_MEMORY is under the smallest size's host memory floor: no order the platform sizes fits, so every one is refused; set BEST_PEER_MEMBER_JOB_MEMORY=16G or more on a host that has it"
+                "WINDLET_NODE_MEMBER_JOB_MEMORY is under the smallest size's host memory floor: no order the platform sizes fits, so every one is refused; set WINDLET_NODE_MEMBER_JOB_MEMORY=16G or more on a host that has it"
             );
         }
         match &self.settings.busy {
@@ -636,9 +636,9 @@ impl Node {
                 utilisation_pct = t.utilisation_pct,
                 busy_after_s = t.busy_after.as_secs(),
                 free_after_s = t.free_after.as_secs(),
-                "a card its owner uses takes no new order: busy once processes not the node's hold more than memory_bytes of it or more than utilisation_pct of its compute for busy_after_s, free after free_after_s under both; BEST_PEER_MEMBER_BUSY=off turns this off"
+                "a card its owner uses takes no new order: busy once processes not the node's hold more than memory_bytes of it or more than utilisation_pct of its compute for busy_after_s, free after free_after_s under both; WINDLET_NODE_MEMBER_BUSY=off turns this off"
             ),
-            None => tracing::info!("BEST_PEER_MEMBER_BUSY=off: the owner's own use of a card is not watched"),
+            None => tracing::info!("WINDLET_NODE_MEMBER_BUSY=off: the owner's own use of a card is not watched"),
         }
     }
 
@@ -646,7 +646,7 @@ impl Node {
         let floor = self.settings.disk_floor_bytes;
         if floor == 0 {
             return tracing::info!(
-                "BEST_PEER_MEMBER_DISK_FLOOR=0: the room on the engine's disk is not checked before a pull"
+                "WINDLET_NODE_MEMBER_DISK_FLOOR=0: the room on the engine's disk is not checked before a pull"
             );
         }
         match tokio::time::timeout(self.tuning.call_bound, self.runtime.image_room()).await {
@@ -658,7 +658,7 @@ impl Node {
             Ok(Some(free)) => tracing::warn!(
                 free_bytes = free,
                 floor_bytes = floor,
-                "the engine's disk has less free than BEST_PEER_MEMBER_DISK_FLOOR: an order is refused unless letting go of what pulls given up left brings it over"
+                "the engine's disk has less free than WINDLET_NODE_MEMBER_DISK_FLOOR: an order is refused unless letting go of what pulls given up left brings it over"
             ),
             Ok(None) | Err(_) => tracing::warn!(
                 floor_bytes = floor,
@@ -674,12 +674,12 @@ impl Node {
     pub async fn watch_releases(&self) {
         if !self.settings.update_check {
             return tracing::info!(
-                "BEST_PEER_MEMBER_UPDATE_CHECK=off: the node does not check whether a newer build is released"
+                "WINDLET_NODE_MEMBER_UPDATE_CHECK=off: the node does not check whether a newer build is released"
             );
         }
         let Some(releases) = self.settings.releases.clone() else {
             return tracing::info!(
-                "BEST_PEER_MEMBER_RELEASES is not set: the node does not check whether a newer build is released"
+                "WINDLET_NODE_MEMBER_RELEASES is not set: the node does not check whether a newer build is released"
             );
         };
         let Some(build) = self.settings.build.clone() else {
@@ -703,7 +703,7 @@ impl Node {
                         latest = %latest,
                         build = %build,
                         upgrade = %crate::releases::UPGRADE,
-                        "another build of best-peer-member is the latest released: upgrade it when the node is not rented, since the orders it runs end as stopped"
+                        "another build of windlet-node-member is the latest released: upgrade it when the node is not rented, since the orders it runs end as stopped"
                     );
                     told = Some(latest);
                 }
@@ -717,7 +717,7 @@ impl Node {
         let named = match self.settings.runtimes {
             false => {
                 tracing::info!(
-                    "BEST_PEER_MEMBER_RUNTIMES=off: the node keeps no runtime, and removes those it downloaded to keep"
+                    "WINDLET_NODE_MEMBER_RUNTIMES=off: the node keeps no runtime, and removes those it downloaded to keep"
                 );
                 Vec::new()
             }
@@ -761,7 +761,7 @@ impl Node {
         }
         if kept != before {
             if let Err(e) = self.records.keep(&kept) {
-                tracing::warn!(error = %e, "the runtimes the node keeps could not be recorded in BEST_PEER_MEMBER_DATA");
+                tracing::warn!(error = %e, "the runtimes the node keeps could not be recorded in WINDLET_NODE_MEMBER_DATA");
             }
         }
         for (name, image) in named {
@@ -778,7 +778,7 @@ impl Node {
         if crate::image::admitted(image, self.settings.registries.as_deref()).is_err()
             || !self.resolves_public(image).await
         {
-            tracing::warn!(runtime = %name, image = %image, "the platform names a runtime whose registry is not one BEST_PEER_MEMBER_REGISTRIES allows, not a public address, or could not be resolved: it is not pulled");
+            tracing::warn!(runtime = %name, image = %image, "the platform names a runtime whose registry is not one WINDLET_NODE_MEMBER_REGISTRIES allows, not a public address, or could not be resolved: it is not pulled");
             return;
         }
         let reference = ImageRef(image.to_string());
@@ -794,7 +794,7 @@ impl Node {
                 if !kept.iter().any(|k| k == image) && ours {
                     kept.push(image.to_string());
                     if let Err(e) = self.records.keep(kept) {
-                        tracing::warn!(error = %e, "the runtimes the node keeps could not be recorded in BEST_PEER_MEMBER_DATA");
+                        tracing::warn!(error = %e, "the runtimes the node keeps could not be recorded in WINDLET_NODE_MEMBER_DATA");
                     }
                 }
                 tracing::info!(runtime = %name, image = %image, "the runtime is on the engine already");
@@ -816,7 +816,7 @@ impl Node {
         if !kept.iter().any(|k| k == image) {
             kept.push(image.to_string());
             if let Err(e) = self.records.keep(kept) {
-                tracing::warn!(runtime = %name, error = %e, "the runtime could not be recorded in BEST_PEER_MEMBER_DATA before its pull, so it is not pulled");
+                tracing::warn!(runtime = %name, error = %e, "the runtime could not be recorded in WINDLET_NODE_MEMBER_DATA before its pull, so it is not pulled");
                 kept.retain(|k| k != image);
                 return;
             }
@@ -857,10 +857,10 @@ impl Node {
             let quiet_until = *moved.lock().unwrap() + self.settings.pull_bound;
             tokio::select! {
                 done = &mut pulled => return done.map_err(|e| e.to_string()),
-                _ = &mut longest => return Err("it was not pulled within BEST_PEER_MEMBER_PULL_LONGEST".into()),
+                _ = &mut longest => return Err("it was not pulled within WINDLET_NODE_MEMBER_PULL_LONGEST".into()),
                 _ = tokio::time::sleep_until(quiet_until) => {
                     if moved.lock().unwrap().elapsed() >= self.settings.pull_bound {
-                        return Err("its pull made no progress within BEST_PEER_MEMBER_PULL_BOUND".into());
+                        return Err("its pull made no progress within WINDLET_NODE_MEMBER_PULL_BOUND".into());
                     }
                 }
             }
@@ -927,7 +927,7 @@ impl Node {
         if found.others > 0 {
             tracing::warn!(
                 records = found.others,
-                "records of another node or another account in BEST_PEER_MEMBER_DATA are left alone"
+                "records of another node or another account in WINDLET_NODE_MEMBER_DATA are left alone"
             );
         }
         let (uploads, mine): (Vec<Record>, Vec<Record>) = found
@@ -1072,7 +1072,7 @@ impl Node {
                 "the jobs' last output was not all read and sent before the node stopped"
             );
         }
-        tracing::info!("best-peer-member stopped");
+        tracing::info!("windlet-node-member stopped");
         self.node_logs.flush(OWN_LINES_ALLOWANCE).await;
     }
 
@@ -1120,7 +1120,7 @@ impl Node {
                     if tidied.moved > 0 {
                         tracing::warn!(
                             records = tidied.moved,
-                            "records of earlier runs that do not read were moved to runs/broken in BEST_PEER_MEMBER_DATA and are not handled"
+                            "records of earlier runs that do not read were moved to runs/broken in WINDLET_NODE_MEMBER_DATA and are not handled"
                         );
                     }
                 }
@@ -1254,7 +1254,7 @@ impl Node {
             Ok(Err(e)) => e.to_string(),
             Err(e) => e.to_string(),
         };
-        tracing::warn!(%order, error = %why, then, "the run could not be recorded in BEST_PEER_MEMBER_DATA");
+        tracing::warn!(%order, error = %why, then, "the run could not be recorded in WINDLET_NODE_MEMBER_DATA");
         false
     }
 
@@ -1315,7 +1315,7 @@ impl Node {
                     order = %order.id,
                     less_free_bytes = before - after,
                     free_bytes = after,
-                    "the engine's disk has this much less free than before the pull given up, which other pulls and jobs may share: it counts against BEST_PEER_MEMBER_DISK_FLOOR until the engine lets it go"
+                    "the engine's disk has this much less free than before the pull given up, which other pulls and jobs may share: it counts against WINDLET_NODE_MEMBER_DISK_FLOOR until the engine lets it go"
                 );
             }
         }
@@ -1399,7 +1399,7 @@ impl Node {
                     true => gpu.usage().map_err(|e| e.to_string()),
                     false => Ok(Vec::new()),
                 };
-                Ok::<(Host, Result<Vec<Usage>, String>), best_peer_gpu::GpuError>((host, usage))
+                Ok::<(Host, Result<Vec<Usage>, String>), windlet_node_gpu::GpuError>((host, usage))
             }),
         );
         let (mut host, usage) = match read.await {
@@ -1565,7 +1565,7 @@ impl Node {
         if !self.settings.cleartext.allows(url) {
             let mut refused = self.tunnel_refused.lock().unwrap();
             if refused.as_deref() != Some(url) {
-                tracing::warn!("the platform named a gateway that is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host: the node's key does not go there, and orders get no port");
+                tracing::warn!("the platform named a gateway that is not https, and WINDLET_NODE_MEMBER_CLEARTEXT does not allow http to its host: the node's key does not go there, and orders get no port");
                 *refused = Some(url.to_string());
             }
             return None;
@@ -1654,7 +1654,7 @@ impl Node {
                         Ok(refused) => refused.err().map(|e| e.to_string()).unwrap_or_default(),
                         Err(e) => e.to_string(),
                     };
-                    tracing::warn!(why = %why, "the settings the platform set could not be written to BEST_PEER_MEMBER_DATA: the node keeps running as it was and tries again at its next readings");
+                    tracing::warn!(why = %why, "the settings the platform set could not be written to WINDLET_NODE_MEMBER_DATA: the node keeps running as it was and tries again at its next readings");
                 }
             }
         }
@@ -1680,7 +1680,7 @@ impl Node {
                     tracing::warn!(
                         wanted = %wanted,
                         build = %build,
-                        "the node's account upgrades its nodes automatically, and this machine's BEST_PEER_MEMBER_UPGRADES=manual keeps it on its build: upgrade it by hand, when the node is not rented"
+                        "the node's account upgrades its nodes automatically, and this machine's WINDLET_NODE_MEMBER_UPGRADES=manual keeps it on its build: upgrade it by hand, when the node is not rented"
                     );
                     upgrading.told = Some(wanted.to_string());
                 }
@@ -1697,7 +1697,7 @@ impl Node {
                     wanted = %wanted,
                     build = %build,
                     upgrade = %crate::releases::UPGRADE,
-                    "the node's account upgrades its nodes automatically, and this node's host set up no upgrades in BEST_PEER_MEMBER_DATA: upgrade it by hand, when the node is not rented"
+                    "the node's account upgrades its nodes automatically, and this node's host set up no upgrades in WINDLET_NODE_MEMBER_DATA: upgrade it by hand, when the node is not rented"
                 );
                 upgrading.told = Some(wanted);
             }
@@ -1784,7 +1784,7 @@ impl Node {
                 ),
                 _ => tracing::warn!(
                     build = %build,
-                    "the node came up on the build it upgraded itself to, and could not tell its installer so in BEST_PEER_MEMBER_DATA: the installer puts the build it replaced back"
+                    "the node came up on the build it upgraded itself to, and could not tell its installer so in WINDLET_NODE_MEMBER_DATA: the installer puts the build it replaced back"
                 ),
             }
         }
@@ -1805,7 +1805,7 @@ impl Node {
                     }
                     _ => tracing::warn!(
                         wanted = %wanted,
-                        "the node could not ask its installer for the upgrade in BEST_PEER_MEMBER_DATA: it asks again at its next readings"
+                        "the node could not ask its installer for the upgrade in WINDLET_NODE_MEMBER_DATA: it asks again at its next readings"
                     ),
                 }
             }
@@ -2054,7 +2054,7 @@ impl Node {
                     host_memory_bytes = host_memory,
                     held_bytes = held,
                     pool_bytes = pool,
-                    "an order placed on this node needs more host memory than its running orders leave of BEST_PEER_MEMBER_JOB_MEMORY"
+                    "an order placed on this node needs more host memory than its running orders leave of WINDLET_NODE_MEMBER_JOB_MEMORY"
                 );
                 return self.fail_unstarted(order, &image, HOST_MEMORY_HELD);
             }
@@ -3347,7 +3347,7 @@ impl Node {
                 tracing::warn!(
                     order = %order.id,
                     bound_bytes = self.settings.image_bound_bytes,
-                    "the order's image took more of the engine's disk than BEST_PEER_MEMBER_IMAGE_BOUND, while pulling or unpacked: the pull is given up and what it made removed"
+                    "the order's image took more of the engine's disk than WINDLET_NODE_MEMBER_IMAGE_BOUND, while pulling or unpacked: the pull is given up and what it made removed"
                 );
                 self.say_what_a_pull_left(order, before).await;
                 return Err(IMAGE_LARGE);
@@ -3356,7 +3356,7 @@ impl Node {
                 tracing::warn!(
                     order = %order.id,
                     floor_bytes = self.settings.disk_floor_bytes,
-                    "the engine's disk fell under BEST_PEER_MEMBER_DISK_FLOOR while the order's image was pulled: the pull is given up and what it made removed"
+                    "the engine's disk fell under WINDLET_NODE_MEMBER_DISK_FLOOR while the order's image was pulled: the pull is given up and what it made removed"
                 );
                 self.say_what_a_pull_left(order, before).await;
                 return Err(NO_ROOM);
@@ -3364,7 +3364,7 @@ impl Node {
             Ok(Err(RuntimeError::RoomUnknown(_))) => {
                 tracing::warn!(
                     order = %order.id,
-                    "the room on the engine's disk could not be read, so BEST_PEER_MEMBER_DISK_FLOOR cannot be held: the order's image is not pulled"
+                    "the room on the engine's disk could not be read, so WINDLET_NODE_MEMBER_DISK_FLOOR cannot be held: the order's image is not pulled"
                 );
                 return Err(NO_ROOM);
             }
@@ -3376,7 +3376,7 @@ impl Node {
                 tracing::warn!(
                     order = %order.id,
                     bound_s = self.settings.pull_bound.as_secs(),
-                    "the order's image made no progress for BEST_PEER_MEMBER_PULL_BOUND: the pull is given up"
+                    "the order's image made no progress for WINDLET_NODE_MEMBER_PULL_BOUND: the pull is given up"
                 );
                 return Err(PULL_STALLED);
             }
@@ -3384,7 +3384,7 @@ impl Node {
                 tracing::warn!(
                     order = %order.id,
                     longest_s = self.settings.pull_longest.as_secs(),
-                    "the order's image was not pulled within BEST_PEER_MEMBER_PULL_LONGEST: the pull is given up"
+                    "the order's image was not pulled within WINDLET_NODE_MEMBER_PULL_LONGEST: the pull is given up"
                 );
                 return Err(why);
             }
@@ -3457,7 +3457,7 @@ impl Node {
                 tracing::warn!(
                     order = %order.id,
                     bound_s = self.settings.pull_bound.as_secs(),
-                    "the order's registry did not answer within BEST_PEER_MEMBER_PULL_BOUND: nothing is pulled"
+                    "the order's registry did not answer within WINDLET_NODE_MEMBER_PULL_BOUND: nothing is pulled"
                 );
                 Err(None)
             }
@@ -3690,7 +3690,7 @@ impl Node {
                             order = %order.id,
                             free_bytes = free,
                             floor_bytes = floor,
-                            "the engine's disk has less free than BEST_PEER_MEMBER_DISK_FLOOR, with what pulls given up left let go of: the order's image is not pulled"
+                            "the engine's disk has less free than WINDLET_NODE_MEMBER_DISK_FLOOR, with what pulls given up left let go of: the order's image is not pulled"
                         );
                         Err(NO_ROOM)
                     }
@@ -3732,7 +3732,7 @@ impl Node {
                 disk_bytes,
                 engine_bytes,
             });
-            return tracing::info!(%order, ?image, "the order's image stays on the engine for a next order, until its room is needed or it has waited BEST_PEER_MEMBER_IMAGES_KEPT_FOR");
+            return tracing::info!(%order, ?image, "the order's image stays on the engine for a next order, until its room is needed or it has waited WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR");
         }
         let gone = ImageRef(image.clone());
         match tokio::time::timeout(self.tuning.call_bound, self.runtime.remove_image(&gone)).await {

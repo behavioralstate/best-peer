@@ -1,4 +1,4 @@
-//! The accelerator abstraction best-peer owns.
+//! The accelerator abstraction windlet-node owns.
 //!
 //! A peer asks one question of the hardware: what devices are here, right now, and how much of each is free. The
 //! answer is a [`Host`] snapshot, vendor-neutral: an NVIDIA card, an AMD card, an Apple GPU or a plain CPU all describe

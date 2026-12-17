@@ -5,7 +5,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::{Ended, Node};
+use windlet_node_member::{Ended, Node};
 use serde_json::json;
 use support::*;
 
@@ -21,7 +21,7 @@ async fn readings_carry_the_devices_with_their_availability_and_isolation_under_
     let r = &sent[0];
     assert_eq!(r.key.as_deref(), Some(KEY));
     assert_eq!(r.content_type.as_deref(), Some("application/cloudevents+json"));
-    assert_eq!(r.envelope["source"], "best-peer-member/lab-a");
+    assert_eq!(r.envelope["source"], "windlet-node-member/lab-a");
     assert_eq!(
         r.envelope["dataschema"],
         format!("{}/api/best/tenants/{ACCOUNT}/commands/report-readings/1.0", fake.url)
@@ -40,7 +40,7 @@ async fn readings_carry_the_devices_with_their_availability_and_isolation_under_
     assert_eq!(device["isolation"], "container");
     assert_eq!(
         r.data()["HostMemoryBytes"],
-        best_peer_member::settings::default_job_memory()
+        windlet_node_member::settings::default_job_memory()
     );
 }
 
@@ -48,7 +48,7 @@ async fn readings_carry_the_devices_with_their_availability_and_isolation_under_
 async fn a_node_given_a_smallest_size_in_its_environment_starts_and_its_readings_carry_none() {
     let fake = FakePlatform::start().await;
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_SMALLEST_SIZE", "large")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_SMALLEST_SIZE", "large")]),
         Arc::new(card()),
         Arc::new(engine()),
         quick(),
@@ -69,7 +69,7 @@ async fn readings_say_the_largest_image_the_node_pulls_and_none_when_it_sets_no_
         (Some("1025T"), None),
     ] {
         let fake = FakePlatform::start().await;
-        let env: Vec<(&str, &str)> = set.map(|b| ("BEST_PEER_MEMBER_IMAGE_BOUND", b)).into_iter().collect();
+        let env: Vec<(&str, &str)> = set.map(|b| ("WINDLET_NODE_MEMBER_IMAGE_BOUND", b)).into_iter().collect();
         let node = Node::new(settings(&fake.url, &env), Arc::new(card()), Arc::new(engine()), quick())
             .await
             .unwrap();
@@ -80,7 +80,7 @@ async fn readings_say_the_largest_image_the_node_pulls_and_none_when_it_sets_no_
                 .get("ImageBoundBytes")
                 .and_then(|b| b.as_u64()),
             told,
-            "BEST_PEER_MEMBER_IMAGE_BOUND {set:?}"
+            "WINDLET_NODE_MEMBER_IMAGE_BOUND {set:?}"
         );
     }
 }
@@ -91,7 +91,7 @@ async fn readings_say_the_room_left_for_images_past_the_disk_floor_and_nothing_w
     let runtime = Arc::new(engine());
     runtime.set_image_room(Some(60 << 30));
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DISK_FLOOR", "50G")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "50G")]),
         Arc::new(card()),
         runtime.clone(),
         quick(),
@@ -120,7 +120,7 @@ async fn readings_ask_an_engine_that_keeps_not_saying_its_room_again_only_after_
     let mut tuning = quick();
     tuning.room_unknown_again = Duration::from_millis(300);
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DISK_FLOOR", "1G")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "1G")]),
         Arc::new(card()),
         runtime.clone(),
         tuning,
@@ -150,7 +150,7 @@ async fn readings_ask_an_engine_that_keeps_not_saying_its_room_again_only_after_
 async fn readings_say_a_job_network_only_when_the_owner_turned_it_on() {
     for (set, told) in [(None, None), (Some("off"), None), (Some("on"), Some(true))] {
         let fake = FakePlatform::start().await;
-        let env: Vec<(&str, &str)> = set.map(|s| ("BEST_PEER_MEMBER_JOB_NETWORK", s)).into_iter().collect();
+        let env: Vec<(&str, &str)> = set.map(|s| ("WINDLET_NODE_MEMBER_JOB_NETWORK", s)).into_iter().collect();
         let node = Node::new(settings(&fake.url, &env), Arc::new(card()), Arc::new(engine()), quick())
             .await
             .unwrap();
@@ -161,7 +161,7 @@ async fn readings_say_a_job_network_only_when_the_owner_turned_it_on() {
                 .get("JobNetwork")
                 .and_then(|b| b.as_bool()),
             told,
-            "BEST_PEER_MEMBER_JOB_NETWORK {set:?}"
+            "WINDLET_NODE_MEMBER_JOB_NETWORK {set:?}"
         );
     }
 }
@@ -170,7 +170,7 @@ async fn readings_say_a_job_network_only_when_the_owner_turned_it_on() {
 async fn readings_say_the_host_memory_the_node_gives_each_job() {
     let fake = FakePlatform::start().await;
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_JOB_MEMORY", "512M")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "512M")]),
         Arc::new(card()),
         Arc::new(engine()),
         quick(),
@@ -203,7 +203,7 @@ async fn readings_carry_the_commit_the_node_was_built_from_and_leave_it_out_when
 
 #[test]
 fn the_node_knows_the_commit_it_was_built_from_as_a_full_lowercase_sha() {
-    let build = best_peer_member::build().expect("this build was made from a git checkout");
+    let build = windlet_node_member::build().expect("this build was made from a git checkout");
     assert_eq!(build.len(), 40, "{build}");
     assert!(build.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "{build}");
     assert_eq!(settings("http://localhost:1", &[]).build.as_deref(), Some(build));
@@ -433,8 +433,8 @@ fn availability_told(fake: &FakePlatform) -> serde_json::Value {
     fake.received("ReportReadings").last().unwrap().data()["Devices"][0]["availability"].clone()
 }
 
-fn owners(pid: u32, memory_bytes: u64) -> Vec<best_peer_gpu::Process> {
-    vec![best_peer_gpu::Process {
+fn owners(pid: u32, memory_bytes: u64) -> Vec<windlet_node_gpu::Process> {
+    vec![windlet_node_gpu::Process {
         pid,
         memory_bytes: Some(memory_bytes),
         utilisation_pct: Some(0),
@@ -447,7 +447,7 @@ async fn a_card_its_owner_uses_past_the_threshold_for_long_enough_is_told_busy()
     let gpu = card();
     gpu.set_usage(&DEVICE.into(), owners(7000, 3 << 30)).unwrap();
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_BUSY_AFTER", "1s")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_BUSY_AFTER", "1s")]),
         Arc::new(gpu),
         Arc::new(engine()),
         quick(),
@@ -475,7 +475,7 @@ async fn the_nodes_own_containers_on_the_card_never_make_it_busy() {
     let runtime = engine();
     runtime.set_processes(Some(vec![4120]));
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_BUSY_AFTER", "1s")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_BUSY_AFTER", "1s")]),
         Arc::new(gpu),
         Arc::new(runtime),
         quick(),
@@ -496,7 +496,7 @@ async fn with_the_owners_use_turned_off_a_used_card_stays_free() {
     let node = Node::new(
         settings(
             &fake.url,
-            &[("BEST_PEER_MEMBER_BUSY", "off"), ("BEST_PEER_MEMBER_BUSY_AFTER", "1s")],
+            &[("WINDLET_NODE_MEMBER_BUSY", "off"), ("WINDLET_NODE_MEMBER_BUSY_AFTER", "1s")],
         ),
         Arc::new(gpu),
         Arc::new(engine()),
@@ -546,7 +546,7 @@ async fn an_engine_that_does_not_name_its_processes_within_the_bound_never_holds
 #[tokio::test]
 async fn readings_carry_the_nominal_speed_of_the_nodes_link_and_none_when_the_system_does_not_say() {
     let fake = FakePlatform::start().await;
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         link_speed: || Some(2500),
         ..quick()
     };
@@ -567,11 +567,11 @@ async fn readings_carry_the_nominal_speed_of_the_nodes_link_and_none_when_the_sy
 #[tokio::test]
 async fn readings_say_the_free_disk_under_the_nodes_data_as_the_file_system_reads_it_where_the_runtime_gives_no_room() {
     let fake = FakePlatform::start().await;
-    let data = std::env::temp_dir().join(format!("best-peer-member-free-{}", uuid::Uuid::new_v4()));
+    let data = std::env::temp_dir().join(format!("windlet-node-member-free-{}", uuid::Uuid::new_v4()));
     let engine = engine();
     engine.room_unread(true);
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", data.to_str().unwrap())]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", data.to_str().unwrap())]),
         Arc::new(card()),
         Arc::new(engine),
         quick(),

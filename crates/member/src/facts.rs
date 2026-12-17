@@ -208,19 +208,19 @@ mod tests {
     #[test]
     fn a_fact_is_a_cloudevent_of_the_nodes_own_source_under_the_orders_correlation() {
         let f = fact(
-            "best-peer-member/lab-a",
+            "windlet-node-member/lab-a",
             "JobFinished",
             "order-1",
             json!({ "exit_code": 0 }),
         );
         assert_eq!(f["specversion"], "1.0");
-        assert_eq!(f["source"], "best-peer-member/lab-a");
+        assert_eq!(f["source"], "windlet-node-member/lab-a");
         assert_eq!(f["type"], "JobFinished");
         assert_eq!(f["correlationid"], "order-1");
         assert_eq!(f["data"]["exit_code"], 0);
         assert!(uuid::Uuid::parse_str(f["id"].as_str().unwrap()).is_ok());
         assert!(f["time"].as_str().unwrap().ends_with('Z'));
-        let again = fact("best-peer-member/lab-a", "JobFinished", "order-1", json!({}));
+        let again = fact("windlet-node-member/lab-a", "JobFinished", "order-1", json!({}));
         assert_ne!(f["id"], again["id"], "each fact has its own id");
     }
 

@@ -105,13 +105,13 @@ impl Records {
             .open(data.join("lock"))
             .map_err(|e| {
                 format!(
-                    "BEST_PEER_MEMBER_DATA: the node cannot make its lock in {}: {e}",
+                    "WINDLET_NODE_MEMBER_DATA: the node cannot make its lock in {}: {e}",
                     data.display()
                 )
             })?;
         rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|_| {
             format!(
-                "BEST_PEER_MEMBER_DATA: {} is held by another best-peer-member running on this host: stop it, or give this one a directory of its own",
+                "WINDLET_NODE_MEMBER_DATA: {} is held by another windlet-node-member running on this host: stop it, or give this one a directory of its own",
                 data.display()
             )
         })?;
@@ -381,16 +381,16 @@ pub(crate) fn own_dir(dir: &Path) -> Result<(), String> {
             .recursive(true)
             .mode(0o700)
             .create(dir)
-            .map_err(|e| format!("BEST_PEER_MEMBER_DATA: the node cannot make {}: {e}", dir.display())),
-        Err(e) => Err(format!("BEST_PEER_MEMBER_DATA: {named} cannot be read: {e}")),
+            .map_err(|e| format!("WINDLET_NODE_MEMBER_DATA: the node cannot make {}: {e}", dir.display())),
+        Err(e) => Err(format!("WINDLET_NODE_MEMBER_DATA: {named} cannot be read: {e}")),
         Ok(m) if !m.is_dir() => Err(format!(
-            "BEST_PEER_MEMBER_DATA: {named} is not a directory: name a directory of the node's own"
+            "WINDLET_NODE_MEMBER_DATA: {named} is not a directory: name a directory of the node's own"
         )),
         Ok(m) if m.uid() != rustix::process::geteuid().as_raw() => Err(format!(
-            "BEST_PEER_MEMBER_DATA: {named} belongs to another user: name a directory of the node's own"
+            "WINDLET_NODE_MEMBER_DATA: {named} belongs to another user: name a directory of the node's own"
         )),
         Ok(m) if m.mode() & 0o777 != 0o700 => Err(format!(
-            "BEST_PEER_MEMBER_DATA: {named} is mode {:o}, not 0700: others could read or change the node's records; chmod 700 it, or name another",
+            "WINDLET_NODE_MEMBER_DATA: {named} is mode {:o}, not 0700: others could read or change the node's records; chmod 700 it, or name another",
             m.mode() & 0o777
         )),
         Ok(_) => Ok(()),
@@ -407,7 +407,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn data() -> PathBuf {
-        std::env::temp_dir().join(format!("best-peer-member-records-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("windlet-node-member-records-{}", uuid::Uuid::new_v4()))
     }
 
     #[test]
@@ -612,7 +612,7 @@ mod tests {
         let first = Records::open(&data, "lab-a", "account-1").unwrap();
         let why = Records::open(&data, "lab-b", "account-1").err().unwrap();
         assert!(
-            why.starts_with("BEST_PEER_MEMBER_DATA") && why.contains("another best-peer-member"),
+            why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("another windlet-node-member"),
             "{why}"
         );
         drop(first);
@@ -655,7 +655,7 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
         let why = Records::open(&data, "lab-a", "account-1").err().unwrap();
-        assert!(why.starts_with("BEST_PEER_MEMBER_DATA") && why.contains("755"), "{why}");
+        assert!(why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("755"), "{why}");
         assert_eq!(
             std::fs::metadata(&data).unwrap().permissions().mode() & 0o777,
             0o755,

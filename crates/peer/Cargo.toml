@@ -1,5 +1,5 @@
 [package]
-name = "best-peer"
+name = "windlet-node"
 description = "A BEST peer: one binary that puts a GPU host behind a Behavioral State Protocol door."
 version.workspace = true
 edition.workspace = true
@@ -7,21 +7,21 @@ license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "best-peer"
+name = "windlet-node"
 path = "src/main.rs"
 
 [dependencies]
 axum = "0.7"
-best-peer-docker = { path = "../docker" }
-best-peer-door = { path = "../door" }
-best-peer-engine = { path = "../engine" }
-best-peer-engine-http = { path = "../engine-http" }
-best-peer-gpu = { path = "../gpu" }
-best-peer-host = { path = "../host" }
-best-peer-native = { path = "../native" }
-best-peer-nvml = { path = "../nvml" }
-best-peer-amdgpu = { path = "../amdgpu" }
-best-peer-runtime = { path = "../runtime" }
+windlet-node-docker = { path = "../docker" }
+windlet-node-door = { path = "../door" }
+windlet-node-engine = { path = "../engine" }
+windlet-node-engine-http = { path = "../engine-http" }
+windlet-node-gpu = { path = "../gpu" }
+windlet-node-host = { path = "../host" }
+windlet-node-native = { path = "../native" }
+windlet-node-nvml = { path = "../nvml" }
+windlet-node-amdgpu = { path = "../amdgpu" }
+windlet-node-runtime = { path = "../runtime" }
 async-trait = { workspace = true }
 futures = "0.3"
 hyper = { version = "1", features = ["client", "http1"] }
@@ -50,7 +50,7 @@ webpki-roots = "1"
 tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-best-peer-member = { path = "../member" }
+windlet-node-member = { path = "../member" }
 rustix = { version = "1", features = ["event", "process"] }
 
 [dev-dependencies]

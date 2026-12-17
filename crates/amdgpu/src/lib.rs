@@ -3,7 +3,7 @@
 //! and, where the driver counts it, its energy.
 //! Nothing is loaded: a host without a card driven by amdgpu, or without ROCm installed, is told so and the peer
 //! refuses to start, since a GPU host that cannot see its cards is misconfigured, not accelerator-less
-//! (`BEST_PEER_GPU=none` says the latter). A card's id is `AMD-` and its PCI address, stable across restarts and what
+//! (`WINDLET_NODE_GPU=none` says the latter). A card's id is `AMD-` and its PCI address, stable across restarts and what
 //! the container runtime is handed; its compute API is the host's ROCm release, what a workload's "needs ROCm 6.2"
 //! is matched against, and Vulkan. The processes on an AMD card are not listed: [`Gpu::usage`] answers none, so the
 //! card is read as unused by its owner. Its reading of sysfs is tested against a recorded tree; the adapter is proven
@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use best_peer_gpu::{Availability, Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Slicing, Vendor};
+use windlet_node_gpu::{Availability, Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Slicing, Vendor};
 
 /// The prefix of an AMD card's id, before its PCI address.
 pub const ID_PREFIX: &str = "AMD-";

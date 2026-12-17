@@ -1,4 +1,4 @@
-//! The inference engine abstraction best-peer owns.
+//! The inference engine abstraction windlet-node owns.
 //!
 //! A peer serves a model with an engine it did not write (Ollama, vLLM), running in a container the runtime started.
 //! What to run for each engine is a [`Recipe`], pure data; what the engine is asked over its own API (is it up, make
@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use best_peer_gpu::Compute;
-use best_peer_runtime::ImageRef;
+use windlet_node_gpu::Compute;
+use windlet_node_runtime::ImageRef;
 use serde::{Deserialize, Serialize};
 
 /// The engines a peer can serve a model with. The value an agent sends in `deploy-model`.
@@ -80,7 +80,7 @@ impl std::fmt::Display for Kind {
     }
 }
 
-/// The engines' images the peer starts when its operator names none (`BEST_PEER_OLLAMA_IMAGE`, `BEST_PEER_VLLM_IMAGE`),
+/// The engines' images the peer starts when its operator names none (`WINDLET_NODE_OLLAMA_IMAGE`, `WINDLET_NODE_VLLM_IMAGE`),
 /// each pinned to a version, so that a new release upstream cannot change a deploy unseen. Moving one is a change of
 /// its own, proven by a deploy to ready on a host before it is released, with the proof on its issue.
 pub const OLLAMA_IMAGE: &str = "ollama/ollama:0.40.6";

@@ -1059,18 +1059,18 @@ fn header(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string)
 }
 
-pub fn settings(url: &str, extra: &[(&str, &str)]) -> best_peer_member::Settings {
+pub fn settings(url: &str, extra: &[(&str, &str)]) -> windlet_node_member::Settings {
     let vars = env_of(url, extra);
-    best_peer_member::Settings::read(|name| vars.get(name).cloned()).unwrap()
+    windlet_node_member::Settings::read(|name| vars.get(name).cloned()).unwrap()
 }
 
 pub fn env_of(url: &str, extra: &[(&str, &str)]) -> HashMap<String, String> {
     let mut vars: HashMap<String, String> = [
-        ("BEST_PEER_MEMBER_DOOR", url),
-        ("BEST_PEER_MEMBER_ACCOUNT", ACCOUNT),
-        ("BEST_PEER_MEMBER_NODE", NODE),
-        ("BEST_PEER_MEMBER_NODE_KEY", KEY),
-        ("BEST_PEER_MEMBER_READINGS_SECONDS", "1"),
+        ("WINDLET_NODE_MEMBER_DOOR", url),
+        ("WINDLET_NODE_MEMBER_ACCOUNT", ACCOUNT),
+        ("WINDLET_NODE_MEMBER_NODE", NODE),
+        ("WINDLET_NODE_MEMBER_NODE_KEY", KEY),
+        ("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1"),
     ]
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -1078,23 +1078,23 @@ pub fn env_of(url: &str, extra: &[(&str, &str)]) -> HashMap<String, String> {
     for (k, v) in extra {
         vars.insert(k.to_string(), v.to_string());
     }
-    vars.entry("BEST_PEER_MEMBER_IMAGES_KEPT_FOR".into())
+    vars.entry("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR".into())
         .or_insert_with(|| "0".into());
-    vars.entry("BEST_PEER_MEMBER_DOOR_REGISTRY".into())
+    vars.entry("WINDLET_NODE_MEMBER_DOOR_REGISTRY".into())
         .or_insert_with(|| "registry.door.example".into());
-    vars.entry("BEST_PEER_MEMBER_RELEASES".into())
+    vars.entry("WINDLET_NODE_MEMBER_RELEASES".into())
         .or_insert_with(|| format!("{url}/releases"));
-    vars.entry("BEST_PEER_MEMBER_DATA".into()).or_insert_with(|| {
+    vars.entry("WINDLET_NODE_MEMBER_DATA".into()).or_insert_with(|| {
         std::env::temp_dir()
-            .join(format!("best-peer-member-test-{}", uuid::Uuid::new_v4()))
+            .join(format!("windlet-node-member-test-{}", uuid::Uuid::new_v4()))
             .to_string_lossy()
             .to_string()
     });
     vars
 }
 
-pub fn quick() -> best_peer_member::Tuning {
-    best_peer_member::Tuning {
+pub fn quick() -> windlet_node_member::Tuning {
+    windlet_node_member::Tuning {
         call_bound: Duration::from_millis(500),
         retry_after: Duration::from_millis(50),
         reconnect_after: Duration::from_millis(50),
@@ -1114,24 +1114,24 @@ pub fn quick() -> best_peer_member::Tuning {
         land_refused_after: Duration::from_millis(100),
         land_end_bound: Duration::from_secs(10),
         room_unknown_again: Duration::from_secs(60),
-        settings_held: best_peer_member::settable::HELD_READINGS,
+        settings_held: windlet_node_member::settable::HELD_READINGS,
         settings_restart_after: Duration::ZERO,
         relay_host: std::net::Ipv4Addr::LOCALHOST,
     }
 }
 
-pub fn resolving_to(addresses: &[&str]) -> best_peer_member::image::Resolve {
+pub fn resolving_to(addresses: &[&str]) -> windlet_node_member::image::Resolve {
     let addresses: Vec<std::net::IpAddr> = addresses.iter().map(|a| a.parse().unwrap()).collect();
-    best_peer_member::image::Resolve::new(move |_| {
+    windlet_node_member::image::Resolve::new(move |_| {
         let addresses = addresses.clone();
         Box::pin(async move { Ok(addresses) })
     })
 }
 
-pub fn card() -> best_peer_gpu::Fake {
-    best_peer_gpu::Fake::new()
+pub fn card() -> windlet_node_gpu::Fake {
+    windlet_node_gpu::Fake::new()
         .with_driver("580.95")
-        .with_device(best_peer_gpu::Fake::cuda_card(
+        .with_device(windlet_node_gpu::Fake::cuda_card(
             DEVICE,
             "NVIDIA GeForce RTX 5090",
             32,
@@ -1139,24 +1139,24 @@ pub fn card() -> best_peer_gpu::Fake {
         ))
 }
 
-pub async fn pinned(engine: &best_peer_runtime::Fake, image: &str) -> best_peer_runtime::ImageRef {
-    best_peer_runtime::Runtime::resolve(engine, &best_peer_runtime::ImageRef(image.into()))
+pub async fn pinned(engine: &windlet_node_runtime::Fake, image: &str) -> windlet_node_runtime::ImageRef {
+    windlet_node_runtime::Runtime::resolve(engine, &windlet_node_runtime::ImageRef(image.into()))
         .await
         .unwrap()
 }
 
-pub fn engine() -> best_peer_runtime::Fake {
-    best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry()
+pub fn engine() -> windlet_node_runtime::Fake {
+    windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry()
 }
 
 pub struct Wrapped {
-    pub inner: Arc<best_peer_runtime::Fake>,
-    events: Mutex<Option<tokio::sync::broadcast::Sender<best_peer_runtime::Event>>>,
+    pub inner: Arc<windlet_node_runtime::Fake>,
+    events: Mutex<Option<tokio::sync::broadcast::Sender<windlet_node_runtime::Event>>>,
     own_events: bool,
     slow_processes: bool,
     own_follow: bool,
     pub follower:
-        Mutex<Option<tokio::sync::mpsc::Sender<Result<best_peer_runtime::Written, best_peer_runtime::RuntimeError>>>>,
+        Mutex<Option<tokio::sync::mpsc::Sender<Result<windlet_node_runtime::Written, windlet_node_runtime::RuntimeError>>>>,
     pub refused_stop: Mutex<Option<String>>,
     pub slow_stop: Mutex<Option<String>>,
     pub stopped: Mutex<Vec<String>>,
@@ -1171,7 +1171,7 @@ pub struct Wrapped {
     pub no_work: Mutex<bool>,
     pub slow_room: Mutex<Duration>,
     pub stuck_removals: Mutex<bool>,
-    pub refused_removal: Mutex<Option<best_peer_runtime::ImageRef>>,
+    pub refused_removal: Mutex<Option<windlet_node_runtime::ImageRef>>,
     pub pull_leaves: Mutex<u64>,
     pub left: Mutex<u64>,
     pub asked_to_let_go: Mutex<usize>,
@@ -1180,7 +1180,7 @@ pub struct Wrapped {
 }
 
 impl Wrapped {
-    pub fn over(inner: Arc<best_peer_runtime::Fake>) -> Self {
+    pub fn over(inner: Arc<windlet_node_runtime::Fake>) -> Self {
         Self {
             inner,
             events: Mutex::new(None),
@@ -1211,7 +1211,7 @@ impl Wrapped {
         }
     }
 
-    pub fn with_closable_events(inner: Arc<best_peer_runtime::Fake>) -> Self {
+    pub fn with_closable_events(inner: Arc<windlet_node_runtime::Fake>) -> Self {
         let (tx, _) = tokio::sync::broadcast::channel(16);
         Self {
             events: Mutex::new(Some(tx)),
@@ -1220,14 +1220,14 @@ impl Wrapped {
         }
     }
 
-    pub fn with_slow_processes(inner: Arc<best_peer_runtime::Fake>) -> Self {
+    pub fn with_slow_processes(inner: Arc<windlet_node_runtime::Fake>) -> Self {
         Self {
             slow_processes: true,
             ..Self::over(inner)
         }
     }
 
-    pub fn with_own_follow(inner: Arc<best_peer_runtime::Fake>) -> Self {
+    pub fn with_own_follow(inner: Arc<windlet_node_runtime::Fake>) -> Self {
         Self {
             own_follow: true,
             ..Self::over(inner)
@@ -1240,31 +1240,31 @@ impl Wrapped {
 }
 
 #[async_trait::async_trait]
-impl best_peer_runtime::Runtime for Wrapped {
+impl windlet_node_runtime::Runtime for Wrapped {
     async fn pull(
         &self,
-        image: &best_peer_runtime::ImageRef,
-        progress: best_peer_runtime::Progress,
-    ) -> Result<(), best_peer_runtime::RuntimeError> {
+        image: &windlet_node_runtime::ImageRef,
+        progress: windlet_node_runtime::Progress,
+    ) -> Result<(), windlet_node_runtime::RuntimeError> {
         self.inner.pull(image, progress).await
     }
 
     async fn pull_bounded(
         &self,
-        image: &best_peer_runtime::ImageRef,
-        progress: best_peer_runtime::Progress,
-        limits: best_peer_runtime::PullLimits,
-    ) -> Result<(), best_peer_runtime::RuntimeError> {
+        image: &windlet_node_runtime::ImageRef,
+        progress: windlet_node_runtime::Progress,
+        limits: windlet_node_runtime::PullLimits,
+    ) -> Result<(), windlet_node_runtime::RuntimeError> {
         self.inner.pull_bounded(image, progress, limits).await
     }
 
     async fn pull_bounded_with(
         &self,
-        image: &best_peer_runtime::ImageRef,
-        progress: best_peer_runtime::Progress,
-        limits: best_peer_runtime::PullLimits,
-        credential: Option<&best_peer_runtime::RegistryToken>,
-    ) -> Result<(), best_peer_runtime::RuntimeError> {
+        image: &windlet_node_runtime::ImageRef,
+        progress: windlet_node_runtime::Progress,
+        limits: windlet_node_runtime::PullLimits,
+        credential: Option<&windlet_node_runtime::RegistryToken>,
+    ) -> Result<(), windlet_node_runtime::RuntimeError> {
         let trickle = *self.trickle.lock().unwrap();
         if let Some((every, steps)) = trickle {
             for step in 1..=steps {
@@ -1281,16 +1281,16 @@ impl best_peer_runtime::Runtime for Wrapped {
 
     async fn resolve(
         &self,
-        image: &best_peer_runtime::ImageRef,
-    ) -> Result<best_peer_runtime::ImageRef, best_peer_runtime::RuntimeError> {
+        image: &windlet_node_runtime::ImageRef,
+    ) -> Result<windlet_node_runtime::ImageRef, windlet_node_runtime::RuntimeError> {
         self.resolve_with(image, None).await
     }
 
     async fn resolve_with(
         &self,
-        image: &best_peer_runtime::ImageRef,
-        credential: Option<&best_peer_runtime::RegistryToken>,
-    ) -> Result<best_peer_runtime::ImageRef, best_peer_runtime::RuntimeError> {
+        image: &windlet_node_runtime::ImageRef,
+        credential: Option<&windlet_node_runtime::RegistryToken>,
+    ) -> Result<windlet_node_runtime::ImageRef, windlet_node_runtime::RuntimeError> {
         let stalls = {
             let mut left = self.stalled_resolves.lock().unwrap();
             let stalls = *left > 0;
@@ -1303,16 +1303,16 @@ impl best_peer_runtime::Runtime for Wrapped {
         self.inner.resolve_with(image, credential).await
     }
 
-    async fn holds(&self, image: &best_peer_runtime::ImageRef) -> Result<bool, best_peer_runtime::RuntimeError> {
+    async fn holds(&self, image: &windlet_node_runtime::ImageRef) -> Result<bool, windlet_node_runtime::RuntimeError> {
         self.inner.holds(image).await
     }
 
-    async fn remove_image(&self, image: &best_peer_runtime::ImageRef) -> Result<(), best_peer_runtime::RuntimeError> {
+    async fn remove_image(&self, image: &windlet_node_runtime::ImageRef) -> Result<(), windlet_node_runtime::RuntimeError> {
         if *self.stuck_removals.lock().unwrap() {
             std::future::pending::<()>().await;
         }
         if self.refused_removal.lock().unwrap().as_ref() == Some(image) {
-            return Err(best_peer_runtime::RuntimeError::Engine("a container uses it".into()));
+            return Err(windlet_node_runtime::RuntimeError::Engine("a container uses it".into()));
         }
         self.inner.remove_image(image).await
     }
@@ -1332,15 +1332,15 @@ impl best_peer_runtime::Runtime for Wrapped {
 
     async fn start(
         &self,
-        spec: best_peer_runtime::Spec,
-    ) -> Result<best_peer_runtime::Started, best_peer_runtime::RuntimeError> {
+        spec: windlet_node_runtime::Spec,
+    ) -> Result<windlet_node_runtime::Started, windlet_node_runtime::RuntimeError> {
         self.inner.start(spec).await
     }
 
-    async fn stop(&self, id: &best_peer_runtime::ContainerId) -> Result<(), best_peer_runtime::RuntimeError> {
+    async fn stop(&self, id: &windlet_node_runtime::ContainerId) -> Result<(), windlet_node_runtime::RuntimeError> {
         self.stopped.lock().unwrap().push(id.0.clone());
         if self.refused_stop.lock().unwrap().as_deref() == Some(id.0.as_str()) {
-            return Err(best_peer_runtime::RuntimeError::Engine(
+            return Err(windlet_node_runtime::RuntimeError::Engine(
                 "the engine would not stop it".into(),
             ));
         }
@@ -1350,16 +1350,16 @@ impl best_peer_runtime::Runtime for Wrapped {
         self.inner.stop(id).await
     }
 
-    async fn running(&self) -> Result<Vec<best_peer_runtime::ContainerId>, best_peer_runtime::RuntimeError> {
+    async fn running(&self) -> Result<Vec<windlet_node_runtime::ContainerId>, windlet_node_runtime::RuntimeError> {
         self.inner.running().await
     }
 
     async fn follow(
         &self,
-        _id: &best_peer_runtime::ContainerId,
-    ) -> Result<best_peer_runtime::Following, best_peer_runtime::RuntimeError> {
+        _id: &windlet_node_runtime::ContainerId,
+    ) -> Result<windlet_node_runtime::Following, windlet_node_runtime::RuntimeError> {
         if !self.own_follow {
-            return Err(best_peer_runtime::RuntimeError::NoFollow(
+            return Err(windlet_node_runtime::RuntimeError::NoFollow(
                 "this runtime cannot follow what a container writes".into(),
             ));
         }
@@ -1371,16 +1371,16 @@ impl best_peer_runtime::Runtime for Wrapped {
     async fn named(
         &self,
         name: &str,
-    ) -> Result<Option<best_peer_runtime::ContainerId>, best_peer_runtime::RuntimeError> {
+    ) -> Result<Option<windlet_node_runtime::ContainerId>, windlet_node_runtime::RuntimeError> {
         self.asked_named.lock().unwrap().push(name.to_string());
         if *self.no_names.lock().unwrap() {
-            return Err(best_peer_runtime::RuntimeError::NoName(format!(
+            return Err(windlet_node_runtime::RuntimeError::NoName(format!(
                 "this runtime finds no container by name on device {DEVICE}"
             )));
         }
         let refused = self.named_errors.lock().unwrap().pop_front();
         if let Some(why) = refused {
-            return Err(best_peer_runtime::RuntimeError::Engine(why));
+            return Err(windlet_node_runtime::RuntimeError::Engine(why));
         }
         let slow = {
             let mut left = self.slow_named.lock().unwrap();
@@ -1394,7 +1394,7 @@ impl best_peer_runtime::Runtime for Wrapped {
         self.inner.named(name).await
     }
 
-    fn events(&self) -> tokio::sync::broadcast::Receiver<best_peer_runtime::Event> {
+    fn events(&self) -> tokio::sync::broadcast::Receiver<windlet_node_runtime::Event> {
         match self.own_events {
             true => match self.events.lock().unwrap().as_ref() {
                 Some(tx) => tx.subscribe(),
@@ -1411,7 +1411,7 @@ impl best_peer_runtime::Runtime for Wrapped {
         self.inner.processes().await
     }
 
-    async fn make_disk(&self, id: &str, bytes: u64) -> Result<std::path::PathBuf, best_peer_runtime::RuntimeError> {
+    async fn make_disk(&self, id: &str, bytes: u64) -> Result<std::path::PathBuf, windlet_node_runtime::RuntimeError> {
         self.disk_log.lock().unwrap().push(format!("making:{id}"));
         let slow = *self.slow_make.lock().unwrap();
         tokio::time::sleep(slow).await;
@@ -1425,19 +1425,19 @@ impl best_peer_runtime::Runtime for Wrapped {
         made
     }
 
-    async fn remove_disk(&self, id: &str) -> Result<(), best_peer_runtime::RuntimeError> {
+    async fn remove_disk(&self, id: &str) -> Result<(), windlet_node_runtime::RuntimeError> {
         {
             let mut refused = self.refused_removals.lock().unwrap();
-            if *refused > 0 && id != best_peer_member::node::PROBE_DISK {
+            if *refused > 0 && id != windlet_node_member::node::PROBE_DISK {
                 *refused -= 1;
-                return Err(best_peer_runtime::RuntimeError::NoDisk("the helper is busy".into()));
+                return Err(windlet_node_runtime::RuntimeError::NoDisk("the helper is busy".into()));
             }
         }
         self.disk_log.lock().unwrap().push(format!("removed:{id}"));
         self.inner.remove_disk(id).await
     }
 
-    async fn release(&self, id: &str) -> Result<(), best_peer_runtime::RuntimeError> {
+    async fn release(&self, id: &str) -> Result<(), windlet_node_runtime::RuntimeError> {
         self.inner.release(id).await
     }
 
@@ -1472,26 +1472,26 @@ impl best_peer_runtime::Runtime for Wrapped {
 }
 
 pub struct SlowCard {
-    pub inner: best_peer_gpu::Fake,
+    pub inner: windlet_node_gpu::Fake,
     pub slow: std::sync::atomic::AtomicBool,
 }
 
-impl best_peer_gpu::Gpu for SlowCard {
-    fn snapshot(&self) -> Result<best_peer_gpu::Host, best_peer_gpu::GpuError> {
+impl windlet_node_gpu::Gpu for SlowCard {
+    fn snapshot(&self) -> Result<windlet_node_gpu::Host, windlet_node_gpu::GpuError> {
         if self.slow.load(std::sync::atomic::Ordering::SeqCst) {
             std::thread::sleep(Duration::from_secs(3));
         }
         self.inner.snapshot()
     }
 
-    fn usage(&self) -> Result<Vec<best_peer_gpu::Usage>, best_peer_gpu::GpuError> {
+    fn usage(&self) -> Result<Vec<windlet_node_gpu::Usage>, windlet_node_gpu::GpuError> {
         self.inner.usage()
     }
 }
 
 pub fn data_dir() -> String {
     std::env::temp_dir()
-        .join(format!("best-peer-member-test-{}", uuid::Uuid::new_v4()))
+        .join(format!("windlet-node-member-test-{}", uuid::Uuid::new_v4()))
         .to_string_lossy()
         .to_string()
 }
@@ -1528,7 +1528,7 @@ pub fn record_of(data: &str, node: &str, account: &str, order: &str, container: 
         runs.join(format!("{order}.json")),
         serde_json::json!({
             "node": node,
-            "account_sha256": best_peer_member::records::account_sha256(account),
+            "account_sha256": windlet_node_member::records::account_sha256(account),
             "order": order,
             "container": container,
             "device": DEVICE,

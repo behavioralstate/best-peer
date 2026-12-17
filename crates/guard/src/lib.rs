@@ -9,12 +9,12 @@ use std::sync::Mutex;
 use serde_json::{Map, Value};
 
 /// The label a member puts on what it makes, with the value `1`.
-pub const LABEL: &str = "best-peer";
+pub const LABEL: &str = "windlet-node";
 /// The one label filter a member prunes images by, which no image has, so the prune lets go of what pulls given up
 /// hold and removes no image.
-pub const NO_IMAGE_HAS_THIS: &str = "best-peer.no-image-has-this";
+pub const NO_IMAGE_HAS_THIS: &str = "windlet-node.no-image-has-this";
 /// The one network a member's doors run on, and the bridge the host's firewall knows it by.
-pub const DOORS_NETWORK: &str = "best-peer-doors";
+pub const DOORS_NETWORK: &str = "windlet-node-doors";
 pub const DOORS_BRIDGE: &str = "bp-doors";
 
 const SECURITY_OPTIONS: &[&str] = &[
@@ -689,8 +689,8 @@ mod tests {
 
     fn rules() -> Rules {
         Rules {
-            bind_under: vec!["/var/lib/best-peer-disk".into()],
-            bind_files: vec!["/usr/local/bin/best-peer".into()],
+            bind_under: vec!["/var/lib/windlet-node-disk".into()],
+            bind_files: vec!["/usr/local/bin/windlet-node".into()],
             publish_on: vec!["127.77.0.1".into()],
             caller_uid: 999,
         }
@@ -703,17 +703,17 @@ mod tests {
             "Env": ["A=1"],
             "User": "65534:65534",
             "ExposedPorts": ["8889/tcp"],
-            "Labels": {"best-peer": "1", "best-peer.name": "o-1"},
+            "Labels": {"windlet-node": "1", "windlet-node.name": "o-1"},
             "HostConfig": {
                 "AutoRemove": false,
                 "PortBindings": {"8889/tcp": [{"HostIp": "127.77.0.1", "HostPort": ""}]},
                 "DeviceRequests": [{"Driver": "nvidia", "DeviceIDs": ["GPU-1"], "Capabilities": [["gpu"]]}],
-                "Mounts": [{"Target": "/input", "Source": "/var/lib/best-peer-disk/o-1/in", "Type": "bind", "ReadOnly": true}],
+                "Mounts": [{"Target": "/input", "Source": "/var/lib/windlet-node-disk/o-1/in", "Type": "bind", "ReadOnly": true}],
                 "CapDrop": ["ALL"],
                 "SecurityOpt": ["no-new-privileges", "seccomp=builtin"],
                 "ReadonlyRootfs": true,
                 "Tmpfs": {"/tmp": "rw,nosuid,nodev,size=1g"},
-                "NetworkMode": "best-peer-o-1",
+                "NetworkMode": "windlet-node-o-1",
                 "Init": true,
                 "LogConfig": {"Type": "json-file", "Config": {"max-size": "10m"}}
             }
@@ -721,7 +721,7 @@ mod tests {
     }
 
     fn judged(body: &Value) -> Result<(), String> {
-        judge_create(body, &rules(), |_| Ok(()), |n| n.starts_with("best-peer-"))
+        judge_create(body, &rules(), |_| Ok(()), |n| n.starts_with("windlet-node-"))
     }
 
     fn with(path: &[&str], value: Value) -> Value {
@@ -763,19 +763,19 @@ mod tests {
             ),
             (
                 &["HostConfig", "Mounts"][..],
-                json!([{"Target": "/h", "Source": "/var/lib/best-peer-disk", "Type": "bind"}]),
+                json!([{"Target": "/h", "Source": "/var/lib/windlet-node-disk", "Type": "bind"}]),
             ),
             (
                 &["HostConfig", "Mounts"][..],
-                json!([{"Target": "/h", "Source": "/var/lib/best-peer-disk-x/a", "Type": "bind"}]),
+                json!([{"Target": "/h", "Source": "/var/lib/windlet-node-disk-x/a", "Type": "bind"}]),
             ),
             (
                 &["HostConfig", "Mounts"][..],
-                json!([{"Target": "/h", "Source": "/var/lib/best-peer-disk/a", "Type": "bind", "BindOptions": {"Propagation": "rshared"}}]),
+                json!([{"Target": "/h", "Source": "/var/lib/windlet-node-disk/a", "Type": "bind", "BindOptions": {"Propagation": "rshared"}}]),
             ),
             (
                 &["HostConfig", "Mounts"][..],
-                json!([{"Target": "/h", "Type": "volume", "Source": "/var/lib/best-peer-disk/a"}]),
+                json!([{"Target": "/h", "Type": "volume", "Source": "/var/lib/windlet-node-disk/a"}]),
             ),
             (
                 &["HostConfig", "PortBindings"][..],
@@ -801,10 +801,10 @@ mod tests {
     #[test]
     fn a_bind_is_passed_to_the_check_and_its_refusal_said() {
         let refused = judge_create(&job(), &rules(), |_| Err("a link".into()), |_| true).unwrap_err();
-        assert!(refused.contains("/var/lib/best-peer-disk/o-1/in: a link"), "{refused}");
+        assert!(refused.contains("/var/lib/windlet-node-disk/o-1/in: a link"), "{refused}");
         let file = with(
             &["HostConfig", "Mounts"],
-            json!([{"Target": "/p", "Source": "/usr/local/bin/best-peer", "Type": "bind", "ReadOnly": true}]),
+            json!([{"Target": "/p", "Source": "/usr/local/bin/windlet-node", "Type": "bind", "ReadOnly": true}]),
         );
         assert_eq!(judged(&file), Ok(()));
     }
@@ -843,7 +843,7 @@ mod tests {
             call(
                 "GET",
                 "/v1.47/containers/json",
-                Some("filters=%7B%22label%22%3A%5B%22best-peer%22%5D%7D")
+                Some("filters=%7B%22label%22%3A%5B%22windlet-node%22%5D%7D")
             ),
             Ok(Call::ListContainers)
         );
@@ -851,7 +851,7 @@ mod tests {
             call(
                 "POST",
                 "/v1.47/images/prune",
-                Some("filters=%7B%22label%22%3A%5B%22best-peer.no-image-has-this%22%5D%7D")
+                Some("filters=%7B%22label%22%3A%5B%22windlet-node.no-image-has-this%22%5D%7D")
             ),
             Ok(Call::PruneImages)
         );
@@ -905,20 +905,20 @@ mod tests {
 
     #[test]
     fn only_the_two_networks_a_member_makes_are_made() {
-        let closed = json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true,
-            "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"best-peer": "1"}});
-        let doors = json!({"Name": "best-peer-doors", "Driver": "bridge",
+        let closed = json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Internal": true,
+            "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"windlet-node": "1"}});
+        let doors = json!({"Name": "windlet-node-doors", "Driver": "bridge",
             "Options": {"com.docker.network.bridge.name": "bp-doors", "com.docker.network.bridge.enable_icc": "false"},
-            "Labels": {"best-peer": "1"}});
+            "Labels": {"windlet-node": "1"}});
         assert_eq!(judge_network(&closed), Ok(()));
         assert_eq!(judge_network(&doors), Ok(()));
         for bad in [
-            json!({"Name": "n", "Driver": "macvlan", "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"best-peer": "1"}}),
-            json!({"Name": "n", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "docker0", "com.docker.network.bridge.enable_icc": "false"}, "Labels": {"best-peer": "1"}}),
-            json!({"Name": "n", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "bp-doors", "com.docker.network.bridge.enable_icc": "true"}, "Labels": {"best-peer": "1"}}),
+            json!({"Name": "n", "Driver": "macvlan", "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"windlet-node": "1"}}),
+            json!({"Name": "n", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "docker0", "com.docker.network.bridge.enable_icc": "false"}, "Labels": {"windlet-node": "1"}}),
+            json!({"Name": "n", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "bp-doors", "com.docker.network.bridge.enable_icc": "true"}, "Labels": {"windlet-node": "1"}}),
             json!({"Name": "n", "Driver": "bridge", "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}}),
-            json!({"Name": "n", "Driver": "bridge", "Internal": true, "Attachable": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"best-peer": "1"}}),
-            json!({"Name": "n", "Driver": "bridge", "Labels": {"best-peer": "1"}}),
+            json!({"Name": "n", "Driver": "bridge", "Internal": true, "Attachable": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}, "Labels": {"windlet-node": "1"}}),
+            json!({"Name": "n", "Driver": "bridge", "Labels": {"windlet-node": "1"}}),
         ] {
             assert!(judge_network(&bad).is_err(), "{bad} was made");
         }
@@ -946,8 +946,8 @@ mod tests {
 
     #[test]
     fn the_engines_answer_says_whose_a_thing_is() {
-        assert!(ours(&json!({"Config": {"Labels": {"best-peer": "1"}}})));
-        assert!(ours(&json!({"Labels": {"best-peer": "1"}})));
+        assert!(ours(&json!({"Config": {"Labels": {"windlet-node": "1"}}})));
+        assert!(ours(&json!({"Labels": {"windlet-node": "1"}})));
         assert!(!ours(&json!({"Config": {"Labels": {"other": "1"}}})));
         assert!(!ours(&json!({"Labels": null})));
     }
@@ -997,7 +997,7 @@ mod tests {
         let mut defaulted = job();
         defaulted["HostConfig"].as_object_mut().unwrap().remove("NetworkMode");
         assert!(judged(&defaulted).unwrap_err().contains("names no network"));
-        for mode in ["default", "bridge", "best-peer-../x", ""] {
+        for mode in ["default", "bridge", "windlet-node-../x", ""] {
             assert!(
                 judged(&with(&["HostConfig", "NetworkMode"], json!(mode))).is_err(),
                 "{mode}"
@@ -1019,7 +1019,7 @@ mod tests {
         let file = |read_only: Value| {
             with(
                 &["HostConfig", "Mounts"],
-                json!([{"Target": "/best-peer-member-proxy", "Source": "/usr/local/bin/best-peer", "Type": "bind", "ReadOnly": read_only}]),
+                json!([{"Target": "/windlet-node-member-proxy", "Source": "/usr/local/bin/windlet-node", "Type": "bind", "ReadOnly": read_only}]),
             )
         };
         assert_eq!(judged(&file(json!(true))), Ok(()));
@@ -1034,7 +1034,7 @@ mod tests {
     #[test]
     fn the_doors_network_is_the_one_the_firewall_knows_by_name_and_bridge() {
         let doors = |name: &str, bridge: &str| {
-            json!({"Name": name, "Driver": "bridge", "Labels": {"best-peer": "1"},
+            json!({"Name": name, "Driver": "bridge", "Labels": {"windlet-node": "1"},
                 "Options": {"com.docker.network.bridge.name": bridge, "com.docker.network.bridge.enable_icc": "false"}})
         };
         assert_eq!(judge_network(&doors(DOORS_NETWORK, DOORS_BRIDGE)), Ok(()));
@@ -1043,13 +1043,13 @@ mod tests {
         assert!(member_network(&doors(DOORS_NETWORK, DOORS_BRIDGE)));
         assert!(!member_network(&doors(DOORS_NETWORK, "bp-x")));
         assert!(!member_network(
-            &json!({"Name": "open", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": false})
+            &json!({"Name": "open", "Driver": "bridge", "Labels": {"windlet-node": "1"}, "Internal": false})
         ));
         assert!(member_network(
-            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}})
+            &json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Labels": {"windlet-node": "1"}, "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}})
         ));
         assert!(!member_network(
-            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true})
+            &json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Internal": true})
         ));
     }
 
@@ -1092,8 +1092,8 @@ mod tests {
 
     fn closed() -> (&'static str, Value) {
         (
-            "/networks/best-peer-o-1",
-            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}}),
+            "/networks/windlet-node-o-1",
+            json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Internal": true, "Labels": {"windlet-node": "1"}, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}}),
         )
     }
 
@@ -1127,8 +1127,8 @@ mod tests {
     #[tokio::test]
     async fn a_container_on_a_network_the_member_did_not_make_is_refused() {
         let open = (
-            "/networks/best-peer-o-1",
-            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": false, "Labels": {"best-peer": "1"}}),
+            "/networks/windlet-node-o-1",
+            json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Internal": false, "Labels": {"windlet-node": "1"}}),
         );
         let body = unmounted().to_string();
         assert!(guard(&[open])
@@ -1150,7 +1150,7 @@ mod tests {
         let guard = guard(&[
             (
                 "/containers/mine/json",
-                json!({"Config": {"Labels": {"best-peer": "1"}}}),
+                json!({"Config": {"Labels": {"windlet-node": "1"}}}),
             ),
             ("/containers/owners/json", json!({"Config": {"Labels": {}}})),
             ("/networks/owners", json!({"Labels": {}})),
@@ -1166,12 +1166,12 @@ mod tests {
         assert!(guard.decide("DELETE", "/networks/owners", None, b"").await.is_err());
         let connect = json!({"Container": "owners"}).to_string();
         assert!(guard
-            .decide("POST", "/networks/best-peer-o-1/connect", None, connect.as_bytes())
+            .decide("POST", "/networks/windlet-node-o-1/connect", None, connect.as_bytes())
             .await
             .is_err());
         let connect = json!({"Container": "mine", "EndpointConfig": {"Aliases": ["door"]}}).to_string();
         assert!(guard
-            .decide("POST", "/networks/best-peer-o-1/connect", None, connect.as_bytes())
+            .decide("POST", "/networks/windlet-node-o-1/connect", None, connect.as_bytes())
             .await
             .is_ok());
         assert!(guard
@@ -1240,7 +1240,7 @@ mod tests {
             .decide("POST", "/containers/create", None, nested.to_string().as_bytes())
             .await
             .is_err());
-        let mut network = json!({"Name": "best-peer-o-2", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"},
+        let mut network = json!({"Name": "windlet-node-o-2", "Driver": "bridge", "Internal": true, "Labels": {"windlet-node": "1"},
             "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}});
         assert!(guard
             .decide("POST", "/networks/create", None, network.to_string().as_bytes())
@@ -1257,14 +1257,14 @@ mod tests {
     async fn a_call_that_takes_no_body_is_refused_one_so_a_form_cannot_change_what_was_judged() {
         let guard = guard(&[(
             "/containers/mine/json",
-            json!({"Config": {"Labels": {"best-peer": "1"}}}),
+            json!({"Config": {"Labels": {"windlet-node": "1"}}}),
         )]);
         for (method, path, query) in [
             ("POST", "/images/create", Some("fromImage=ghcr.io/x/y&tag=1")),
             (
                 "POST",
                 "/images/prune",
-                Some("filters=%7B%22label%22%3A%5B%22best-peer.no-image-has-this%22%5D%7D"),
+                Some("filters=%7B%22label%22%3A%5B%22windlet-node.no-image-has-this%22%5D%7D"),
             ),
             ("POST", "/v1.24/containers/mine/start", None),
             ("GET", "/_ping", None),
@@ -1284,7 +1284,7 @@ mod tests {
 
     #[test]
     fn a_closed_network_the_engine_answers_for_is_the_members_only_with_no_address_of_the_hosts_on_it() {
-        let closed = |options: Value| json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}, "Options": options});
+        let closed = |options: Value| json!({"Name": "windlet-node-o-1", "Driver": "bridge", "Internal": true, "Labels": {"windlet-node": "1"}, "Options": options});
         assert!(member_network(&closed(
             json!({"com.docker.network.bridge.inhibit_ipv4": "true"})
         )));

@@ -259,229 +259,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "best-peer"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "axum 0.7.9",
- "axum-server",
- "best-peer-amdgpu",
- "best-peer-docker",
- "best-peer-door",
- "best-peer-engine",
- "best-peer-engine-http",
- "best-peer-gpu",
- "best-peer-host",
- "best-peer-member",
- "best-peer-native",
- "best-peer-nvml",
- "best-peer-runtime",
- "futures",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "prometheus-parse",
- "rcgen",
- "rustix",
- "rustls",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sha2 0.11.0",
- "tar",
- "tempfile",
- "time",
- "tokio",
- "tokio-rustls",
- "tower",
- "tracing",
- "tracing-subscriber",
- "ureq",
- "uuid",
- "webpki-roots",
-]
-
-[[package]]
-name = "best-peer-amdgpu"
-version = "0.0.45"
-dependencies = [
- "best-peer-gpu",
- "tempfile",
-]
-
-[[package]]
-name = "best-peer-disk"
-version = "0.0.45"
-dependencies = [
- "linux-raw-sys",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "best-peer-docker"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "best-peer-disk",
- "best-peer-docker-guard",
- "best-peer-gpu",
- "best-peer-runtime",
- "bollard",
- "futures",
- "rustix",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "best-peer-docker-guard"
-version = "0.0.45"
-dependencies = [
- "best-peer-disk",
- "bytes",
- "http-body-util",
- "hyper",
- "hyper-util",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "best-peer-door"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "axum 0.7.9",
- "base64 0.23.1",
- "futures",
- "hex",
- "http-body-util",
- "jsonschema",
- "rand",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sha2 0.11.0",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-stream",
- "tower",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "best-peer-engine"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "best-peer-gpu",
- "best-peer-runtime",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "best-peer-engine-http"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "best-peer-engine",
- "serde_json",
- "tokio",
- "tracing",
- "ureq",
-]
-
-[[package]]
-name = "best-peer-gpu"
-version = "0.0.45"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "best-peer-host"
-version = "0.0.45"
-dependencies = [
- "best-peer-gpu",
- "sysinfo",
-]
-
-[[package]]
-name = "best-peer-member"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "axum 0.8.9",
- "base64 0.23.1",
- "best-peer-amdgpu",
- "best-peer-docker",
- "best-peer-gpu",
- "best-peer-nvml",
- "best-peer-runtime",
- "bytes",
- "flate2",
- "futures",
- "reqwest",
- "rustix",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "time",
- "tokio",
- "tokio-yamux",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "best-peer-native"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "best-peer-runtime",
- "tokio",
-]
-
-[[package]]
-name = "best-peer-nvml"
-version = "0.0.45"
-dependencies = [
- "best-peer-gpu",
- "nvml-wrapper",
-]
-
-[[package]]
-name = "best-peer-runtime"
-version = "0.0.45"
-dependencies = [
- "async-trait",
- "best-peer-gpu",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3059,6 +2836,229 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "windlet-node"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "axum-server",
+ "futures",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "prometheus-parse",
+ "rcgen",
+ "rustix",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2 0.11.0",
+ "tar",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "uuid",
+ "webpki-roots",
+ "windlet-node-amdgpu",
+ "windlet-node-docker",
+ "windlet-node-door",
+ "windlet-node-engine",
+ "windlet-node-engine-http",
+ "windlet-node-gpu",
+ "windlet-node-host",
+ "windlet-node-member",
+ "windlet-node-native",
+ "windlet-node-nvml",
+ "windlet-node-runtime",
+]
+
+[[package]]
+name = "windlet-node-amdgpu"
+version = "0.0.45"
+dependencies = [
+ "tempfile",
+ "windlet-node-gpu",
+]
+
+[[package]]
+name = "windlet-node-disk"
+version = "0.0.45"
+dependencies = [
+ "linux-raw-sys",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "windlet-node-docker"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "bollard",
+ "futures",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windlet-node-disk",
+ "windlet-node-docker-guard",
+ "windlet-node-gpu",
+ "windlet-node-runtime",
+]
+
+[[package]]
+name = "windlet-node-docker-guard"
+version = "0.0.45"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "windlet-node-disk",
+]
+
+[[package]]
+name = "windlet-node-door"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "base64 0.23.1",
+ "futures",
+ "hex",
+ "http-body-util",
+ "jsonschema",
+ "rand",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2 0.11.0",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-stream",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "windlet-node-engine"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "windlet-node-gpu",
+ "windlet-node-runtime",
+]
+
+[[package]]
+name = "windlet-node-engine-http"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "ureq",
+ "windlet-node-engine",
+]
+
+[[package]]
+name = "windlet-node-gpu"
+version = "0.0.45"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "windlet-node-host"
+version = "0.0.45"
+dependencies = [
+ "sysinfo",
+ "windlet-node-gpu",
+]
+
+[[package]]
+name = "windlet-node-member"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "axum 0.8.9",
+ "base64 0.23.1",
+ "bytes",
+ "flate2",
+ "futures",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "time",
+ "tokio",
+ "tokio-yamux",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "windlet-node-amdgpu",
+ "windlet-node-docker",
+ "windlet-node-gpu",
+ "windlet-node-nvml",
+ "windlet-node-runtime",
+]
+
+[[package]]
+name = "windlet-node-native"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "tokio",
+ "windlet-node-runtime",
+]
+
+[[package]]
+name = "windlet-node-nvml"
+version = "0.0.45"
+dependencies = [
+ "nvml-wrapper",
+ "windlet-node-gpu",
+]
+
+[[package]]
+name = "windlet-node-runtime"
+version = "0.0.45"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "windlet-node-gpu",
+]
 
 [[package]]
 name = "windows"

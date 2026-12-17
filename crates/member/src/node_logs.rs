@@ -88,7 +88,7 @@ pub fn shipped<S>(lines: Lines) -> impl Layer<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    ShippedLayer::new(lines).with_filter(Targets::new().with_target("best_peer_member", Level::INFO))
+    ShippedLayer::new(lines).with_filter(Targets::new().with_target("windlet_node_member", Level::INFO))
 }
 
 impl ShippedLayer {
@@ -264,7 +264,7 @@ mod tests {
         Line {
             at: "2026-11-01T09:00:00Z".into(),
             level: "Information",
-            target: "best_peer_member::node".into(),
+            target: "windlet_node_member::node".into(),
             message: message.into(),
         }
     }
@@ -274,7 +274,7 @@ mod tests {
         let held = written(|| tracing::error!(order = "order-1", tries = 3, "the container did not start"));
         assert_eq!(held.len(), 1);
         assert_eq!(held[0].level, "Error");
-        assert!(held[0].target.starts_with("best_peer_member"), "{}", held[0].target);
+        assert!(held[0].target.starts_with("windlet_node_member"), "{}", held[0].target);
         assert_eq!(held[0].message, "the container did not start order=order-1 tries=3");
     }
 

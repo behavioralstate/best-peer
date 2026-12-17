@@ -5,9 +5,9 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::releases::latest;
-use best_peer_member::settings::Cleartext;
-use best_peer_member::Node;
+use windlet_node_member::releases::latest;
+use windlet_node_member::settings::Cleartext;
+use windlet_node_member::Node;
 use support::*;
 use tokio::sync::oneshot;
 
@@ -19,7 +19,7 @@ const TOLD: &str = "is the latest released";
 async fn node_of(fake: &FakePlatform, extra: &[(&str, &str)], build: Option<&str>) -> Arc<Node> {
     let mut settings = settings(&fake.url, extra);
     settings.build = build.map(str::to_string);
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         update_after: Duration::ZERO,
         update_every: Duration::from_millis(50),
         ..quick()
@@ -37,7 +37,7 @@ async fn a_node_with_no_releases_named_checks_for_no_newer_build_and_says_so() {
     let mut settings = settings(&fake.url, &[]);
     settings.build = Some(MINE.into());
     settings.releases = None;
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         update_after: Duration::ZERO,
         update_every: Duration::from_millis(50),
         ..quick()
@@ -50,7 +50,7 @@ async fn a_node_with_no_releases_named_checks_for_no_newer_build_and_says_so() {
         .expect("the watch ends at once when no releases are named");
     let log = captured.text();
     assert_eq!(fake.latest_asked(), 0);
-    assert!(log.contains("BEST_PEER_MEMBER_RELEASES is not set"), "{log}");
+    assert!(log.contains("WINDLET_NODE_MEMBER_RELEASES is not set"), "{log}");
     assert!(!log.contains(TOLD), "{log}");
 }
 
@@ -72,13 +72,13 @@ async fn a_node_whose_build_is_not_the_latest_released_says_so_once_per_release_
     assert!(log.contains(&format!("build={MINE}")), "{log}");
     assert!(log.contains("orders it runs end as stopped"), "{log}");
     assert!(
-        log.contains(best_peer_member::releases::UPGRADE),
+        log.contains(windlet_node_member::releases::UPGRADE),
         "a place of the host's own is never named: {log}"
     );
     let address = fake.url.trim_start_matches("http://");
     assert!(
         !log.lines()
-            .any(|l| l.contains("best_peer_member") && l.contains(address)),
+            .any(|l| l.contains("windlet_node_member") && l.contains(address)),
         "{log}"
     );
 
@@ -120,7 +120,7 @@ async fn a_node_checks_nothing_when_its_owner_turns_the_check_off_or_it_knows_no
     let (captured, _guard) = capture();
     let fake = FakePlatform::start().await;
     fake.release(200, NEXT);
-    let off = node_of(&fake, &[("BEST_PEER_MEMBER_UPDATE_CHECK", "off")], Some(MINE)).await;
+    let off = node_of(&fake, &[("WINDLET_NODE_MEMBER_UPDATE_CHECK", "off")], Some(MINE)).await;
     tokio::time::timeout(Duration::from_millis(200), off.watch_releases())
         .await
         .expect("it returns at once");
@@ -130,7 +130,7 @@ async fn a_node_checks_nothing_when_its_owner_turns_the_check_off_or_it_knows_no
         .expect("it returns at once");
     assert_eq!(fake.latest_asked(), 0);
     let log = captured.text();
-    assert!(log.contains("BEST_PEER_MEMBER_UPDATE_CHECK=off"), "{log}");
+    assert!(log.contains("WINDLET_NODE_MEMBER_UPDATE_CHECK=off"), "{log}");
     assert!(log.contains("knows no commit it was built from"), "{log}");
     assert!(!log.contains(TOLD), "{log}");
 }
@@ -210,12 +210,12 @@ async fn latest_is_read_within_the_calls_bound_through_a_few_redirects_and_never
     let err = latest("http://releases.example", Cleartext::Loopback, bound)
         .await
         .unwrap_err();
-    assert!(err.contains("BEST_PEER_MEMBER_CLEARTEXT"), "{err}");
+    assert!(err.contains("WINDLET_NODE_MEMBER_CLEARTEXT"), "{err}");
 }
 
 #[test]
 fn the_upgrade_named_is_a_binary_in_place_and_a_restart_never_a_place_to_install_from() {
-    let named = best_peer_member::releases::UPGRADE;
-    assert!(named.contains("systemctl restart best-peer-member"), "{named}");
+    let named = windlet_node_member::releases::UPGRADE;
+    assert!(named.contains("systemctl restart windlet-node-member"), "{named}");
     assert!(!named.contains("://"), "{named}");
 }

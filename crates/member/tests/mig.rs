@@ -4,8 +4,8 @@ mod support;
 
 use std::sync::Arc;
 
-use best_peer_member::Node;
-use best_peer_runtime::ContainerId;
+use windlet_node_member::Node;
+use windlet_node_runtime::ContainerId;
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
@@ -14,15 +14,15 @@ const SMALL: &str = "MIG-test-1g";
 const LARGE: &str = "MIG-test-3g";
 const A100: &str = "NVIDIA A100-SXM4-80GB";
 
-fn split_card() -> best_peer_gpu::Fake {
-    best_peer_gpu::Fake::new()
+fn split_card() -> windlet_node_gpu::Fake {
+    windlet_node_gpu::Fake::new()
         .with_driver("580.178")
-        .with_device(best_peer_gpu::Fake::mig_instance(SMALL, A100, "1g.10gb", 10, "13.0"))
-        .with_device(best_peer_gpu::Fake::mig_instance(LARGE, A100, "3g.40gb", 40, "13.0"))
+        .with_device(windlet_node_gpu::Fake::mig_instance(SMALL, A100, "1g.10gb", 10, "13.0"))
+        .with_device(windlet_node_gpu::Fake::mig_instance(LARGE, A100, "3g.40gb", 40, "13.0"))
 }
 
-fn split_engine() -> best_peer_runtime::Fake {
-    best_peer_runtime::Fake::new(vec![SMALL.into(), LARGE.into()], vec![]).with_open_registry()
+fn split_engine() -> windlet_node_runtime::Fake {
+    windlet_node_runtime::Fake::new(vec![SMALL.into(), LARGE.into()], vec![]).with_open_registry()
 }
 
 #[tokio::test]
@@ -62,7 +62,7 @@ async fn orders_on_two_instances_of_one_card_run_side_by_side_each_handed_its_ow
     let fake = FakePlatform::start().await;
     let engine = Arc::new(split_engine());
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_JOB_MEMORY", "1G")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G")]),
         Arc::new(split_card()),
         engine.clone(),
         quick(),
@@ -83,7 +83,7 @@ async fn orders_on_two_instances_of_one_card_run_side_by_side_each_handed_its_ow
     assert!(eventually(|| started("order-s").is_some() && started("order-l").is_some()).await);
 
     let containers: Vec<ContainerId> =
-        futures::executor::block_on(best_peer_runtime::Runtime::running(&*engine)).unwrap();
+        futures::executor::block_on(windlet_node_runtime::Runtime::running(&*engine)).unwrap();
     assert_eq!(containers.len(), 2, "one order per instance, both at once");
     let mut handed: Vec<(String, Vec<String>)> = containers
         .iter()

@@ -1,21 +1,21 @@
 # The cloud lane of scripts/gate.ps1: two member peers on the fakes and a door, the workspace made and the cloud
 # configured through the surface (create-workspace at the root, configure-cloud in the workspace), each member
-# admitting the cloud through the real `best-peer approve` with the code the door logs, then best-validate on the root
+# admitting the cloud through the real `windlet-node approve` with the code the door logs, then best-validate on the root
 # with the workspace's manifest (--tenant), anonymous and signed in with the registration probe. Exit 0 only when both
-# say CONFORMANT, both members are up in the workspace's clouds, and BEST_PEER_MEMBERS is refused with the fix.
+# say CONFORMANT, both members are up in the workspace's clouds, and WINDLET_NODE_MEMBERS is refused with the fix.
 # The same lane as lane_cloud in scripts/gate.sh.
 $ErrorActionPreference = "Continue"
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$exe = "$repo\target\release\best-peer.exe"
+$exe = "$repo\target\release\windlet-node.exe"
 $validate = (Select-String -Path "$repo\scripts\gate.sh" -Pattern '^BEST_VALIDATE_VERSION=(\S+)' | Select-Object -First 1).Matches[0].Groups[1].Value
 if (-not $validate) { throw "scripts/gate.sh names no BEST_VALIDATE_VERSION" }
-$root = Join-Path ([System.IO.Path]::GetTempPath()) ("best-peer-ws-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ("windlet-node-ws-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 $dirs = @{ a = Join-Path $root "a"; b = Join-Path $root "b"; door = Join-Path $root "door"; old = Join-Path $root "old" }
 $dirs.Values | ForEach-Object { New-Item -ItemType Directory -Path $_ | Out-Null }
 $ports = @{ a = 7793; b = 7794; door = 7795; old = 7796 }
 $procs = @{}
 function Start-Door([string]$name, [hashtable]$extra) {
-    $env = @{ BEST_PEER_DATA = $dirs[$name]; BEST_PEER_LISTEN = "127.0.0.1:$($ports[$name])"; BEST_PEER_ENDPOINT = "http://127.0.0.1:$($ports[$name])"; BEST_PEER_RUNTIME = "fake"; BEST_PEER_GPU = "none" }
+    $env = @{ WINDLET_NODE_DATA = $dirs[$name]; WINDLET_NODE_LISTEN = "127.0.0.1:$($ports[$name])"; WINDLET_NODE_ENDPOINT = "http://127.0.0.1:$($ports[$name])"; WINDLET_NODE_RUNTIME = "fake"; WINDLET_NODE_GPU = "none" }
     foreach ($k in $extra.Keys) { $env[$k] = $extra[$k] }
     $procs[$name] = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $dirs[$name] "log") -RedirectStandardError (Join-Path $dirs[$name] "err") -Environment $env
 }
@@ -44,7 +44,7 @@ try {
     $base = "http://127.0.0.1:$($ports.door)"
     $manifest = Invoke-RestMethod -Uri "$base/.well-known/best"
     if (-not $manifest.best.tenants.manifest.EndsWith("/.well-known/best/{tenantId}")) { "the root manifest declares no tenant template"; exit 1 }
-    $env:BEST_PEER_DATA = $dirs.door
+    $env:WINDLET_NODE_DATA = $dirs.door
     $device = Invoke-RestMethod -Method Post -Uri "$base/auth/device" -ContentType "application/x-www-form-urlencoded" -Body @{ client_id = "gate"; connection = "gate-door"; agent_label = "the gate" }
     "approve on the door: " + (& $exe approve $device.user_code 2>&1)
     $token = Invoke-RestMethod -Method Post -Uri "$base/auth/token" -ContentType "application/x-www-form-urlencoded" -Body @{ grant_type = "urn:ietf:params:oauth:grant-type:device_code"; device_code = $device.device_code; client_id = "gate" }
@@ -65,12 +65,12 @@ try {
     foreach ($m in "a", "b") {
         $code = $null
         foreach ($i in 1..40) {
-            $hit = Select-String -Path $log -Pattern "on $m, run on that machine: best-peer approve (\S+)" | Select-Object -First 1
+            $hit = Select-String -Path $log -Pattern "on $m, run on that machine: windlet-node approve (\S+)" | Select-Object -First 1
             if ($hit) { $code = $hit.Matches[0].Groups[1].Value; break }
             Start-Sleep -Milliseconds 500
         }
         if (-not $code) { "the cloud asked $m for no code:"; Get-Content $log; exit 1 }
-        $env:BEST_PEER_DATA = $dirs[$m]
+        $env:WINDLET_NODE_DATA = $dirs[$m]
         "approve on ${m}: " + (& $exe approve $code 2>&1)
     }
     $up = 0
@@ -91,12 +91,12 @@ try {
     "=== best-validate on the root and the workspace's manifest, signed in, with the registration probe"
     npx -y "@behavioralstate/best-validate@$validate" $base --tenant $ws --api-key $key --auth-type apikey --auth-header X-Api-Key --probe-registration 2>&1 | Select-String -Pattern 'FAIL|WARN|SKIP|CONFORMANT|probe'
     $signed = $LASTEXITCODE
-    "=== BEST_PEER_MEMBERS is refused with the fix"
-    Start-Door "old" @{ BEST_PEER_MEMBERS = "a=http://127.0.0.1:$($ports.a)" }
+    "=== WINDLET_NODE_MEMBERS is refused with the fix"
+    Start-Door "old" @{ WINDLET_NODE_MEMBERS = "a=http://127.0.0.1:$($ports.a)" }
     $procs.old.WaitForExit(10000) | Out-Null
     $refused = (Get-Content (Join-Path $dirs.old "err") -Raw -ErrorAction SilentlyContinue)
     $variable = ($procs.old.HasExited -and $procs.old.ExitCode -ne 0 -and $refused -match "configure-cloud")
-    if (-not $variable) { "BEST_PEER_MEMBERS was not refused with the fix: $refused" }
+    if (-not $variable) { "WINDLET_NODE_MEMBERS was not refused with the fix: $refused" }
     if ($anon -eq 0 -and $signed -eq 0 -and $variable) { "CLOUD VALIDATION GREEN"; exit 0 } else { "CLOUD VALIDATION RED ($anon/$signed/$variable)"; exit 1 }
 } finally {
     foreach ($p in $procs.Values) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(5000) | Out-Null } }

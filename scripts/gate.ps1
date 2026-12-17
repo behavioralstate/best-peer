@@ -30,17 +30,17 @@ function Run([string[]]$cmd, [scriptblock]$show) {
 if ($What -in "all", "fmt") { Step "fmt" { Run @("cargo", "fmt", "--all", "--check") { $input | Select-Object -Last 3 } } }
 if ($What -in "all", "clippy") { Step "clippy" { Run @("cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings") { $input | Select-String -Pattern '^(error|warning: unused)' -Context 0,6 | Select-Object -First 3 } } }
 if ($What -in "all", "test") { Step "test" { Run @("cargo", "test", "--workspace") { $input | Select-String -Pattern 'test result|^error|panicked' } } }
-if ($What -in "all", "build", "validate") { Step "release build" { Run @("cargo", "build", "--release", "-p", "best-peer") { $input | Select-Object -Last 1 } } }
+if ($What -in "all", "build", "validate") { Step "release build" { Run @("cargo", "build", "--release", "-p", "windlet-node") { $input | Select-Object -Last 1 } } }
 if ($What -in "all", "validate") {
     Step "validate, anonymous" {
-        $data = Join-Path ([System.IO.Path]::GetTempPath()) ("best-peer-validate-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+        $data = Join-Path ([System.IO.Path]::GetTempPath()) ("windlet-node-validate-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
         New-Item -ItemType Directory -Path $data | Out-Null
-        $env:BEST_PEER_RUNTIME = "fake"
-        $env:BEST_PEER_GPU = "none"
-        $env:BEST_PEER_DATA = $data
-        $env:BEST_PEER_LISTEN = "127.0.0.1:7791"
-        $env:BEST_PEER_ENDPOINT = "http://127.0.0.1:7791"
-        $p = Start-Process -FilePath .\target\release\best-peer.exe -PassThru -WindowStyle Hidden
+        $env:WINDLET_NODE_RUNTIME = "fake"
+        $env:WINDLET_NODE_GPU = "none"
+        $env:WINDLET_NODE_DATA = $data
+        $env:WINDLET_NODE_LISTEN = "127.0.0.1:7791"
+        $env:WINDLET_NODE_ENDPOINT = "http://127.0.0.1:7791"
+        $p = Start-Process -FilePath .\target\release\windlet-node.exe -PassThru -WindowStyle Hidden
         try {
             # The process is checked before the port is trusted: a peer left on the port by an earlier run would
             # answer in place of the one that could not bind, and the gate would validate the wrong binary.

@@ -1,4 +1,4 @@
-# How best-peer is built and shipped
+# How windlet-node is built and shipped
 
 > This is the one place the lifecycle of this repository is written down. Open work of any kind (a slice, a bug, a
 > decision) is an issue on the Behavioralstate board, never a file: the epic
@@ -9,7 +9,7 @@
 - Work is a slice of the epic, or an issue filed next to it on the same board, with the problem, the outcome from the
   agent's side, numbered decisions, and a "Done when" list.
 - **The BEST spec is stable** ([behavioralstate/spec#37](https://github.com/behavioralstate/spec/issues/37) holds the
-  rule). A behaviour the spec does not mention is best-peer's own, documented in its README: never an entry on #37, a
+  rule). A behaviour the spec does not mention is windlet-node's own, documented in its README: never an entry on #37, a
   spec issue or a spec pull request. Only the owner changes the spec, on proof that two independent implementations
   read the same sentence differently and a client failed; a session that believes it holds that proof brings it to
   the owner in the chat and stops.
@@ -27,7 +27,7 @@
     or a slice holds.
 - The board's labels say which epic an issue belongs to, and only that one:
   - An epic carries `epic` and one label of its own, the product's name with a number in the order its epics were
-    made (`best-peer-01`, `windlet-01`, `windlet-02`), described as the epic it stands for.
+    made (`windlet-node-01`, `windlet-01`, `windlet-02`), described as the epic it stands for.
   - Every issue of the epic carries that label, open or closed: an issue filed for the epic's work, next to it, is
     made its sub-issue. No issue carries two epics' labels, and an issue that moves to another epic changes its label
     with its parent.
@@ -38,7 +38,7 @@
 
 - BEST is the surface: a capability exists only when it has a schema, a catalogue entry and a description an agent
   can act on; a refusal is a 400 that says what to do; sign-in is the spec's. What the spec does not mention is
-  best-peer's own, documented in the README (section 1).
+  windlet-node's own, documented in the README (section 1).
 - Facts are events; an event is versioned, never mutated; a redelivery is idempotent; nothing is clamped silently.
 - Low-level dependencies sit behind abstractions this workspace owns (`Gpu`, `Runtime`, `Engine`, later
   `Transport`); tests use the fakes, never the dependency; an adapter is thin and is proven on a host by hand, with the
@@ -59,7 +59,7 @@
 - Tests first where one applies, against the fakes: the lifecycle, the refusals, the events, the manifest.
 - `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`; then the served
   manifest through `best-validate`, anonymous and then signed in: an agent registered through the device flow,
-  admitted with the real `best-peer approve`, and the validator probing every active capability with that credential;
+  admitted with the real `windlet-node approve`, and the validator probing every active capability with that credential;
   then a workspace with a cloud over two member peers, validated on the root and the workspace's manifest.
   `scripts/gate.sh all` (`pwsh scripts/gate.ps1 all` on Windows) runs all of it and ends in `GATE GREEN` or
   `GATE RED`; CI runs the same script, and a surface the spec refuses fails the build.
@@ -98,7 +98,7 @@
   library is loaded at run time, which a static binary cannot do), Windows x86_64 and macOS Apple silicon, checks
   each says the version, and publishes each archive twice, byte for byte the same: under its versioned name, for
   pinning, and under a name without the version that `releases/latest/download` resolves, so the README's commands
-  name no version; with checksums signed by best-peer's release key (`SHA256SUMS.sig`, the key's public half held by `install-member.sh` and kept on every host it installs; its private half is the repository's `BEST_PEER_RELEASE_KEY` secret alone, and a new key means installing every host again), `latest` (the release's commit, the build `best-peer member` says it runs), `install-member.sh` (the member's installer), a build provenance attestation and notes made from the release commit's message
+  name no version; with checksums signed by windlet-node's release key (`SHA256SUMS.sig`, the key's public half held by `install-member.sh` and kept on every host it installs; its private half is the repository's `BEST_PEER_RELEASE_KEY` secret alone, and a new key means installing every host again), `latest` (the release's commit, the build `windlet-node member` says it runs), `install-member.sh` (the member's installer), a build provenance attestation and notes made from the release commit's message
   and the commits since the previous release. A release is cut when someone other than the owner will run the
   binary, or when a slice's issue says a host needs it, and it is a patch: the minor or the major goes up only when the
   owner asks for it. A change to the workflow is tried with its `workflow_dispatch`, which builds and keeps the archives as
@@ -110,7 +110,7 @@
 
 - **A maintainer works as the owner does**: on `main`, with write access, the two gates before every push. One change
   per need the implementation proved, held to sections 2, 3 and 4 as any change is. Its commit names the spec text it
-  satisfies or the issue it serves; a behaviour the spec does not mention is best-peer's own, in the README in the
+  satisfies or the issue it serves; a behaviour the spec does not mention is windlet-node's own, in the README in the
   same commit, and never a change to the spec (section 1).
 - **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
   runs `/best-review <number>` on it, which runs the `best-reviewer` skill the same way, posts the findings on the pull

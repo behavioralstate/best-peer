@@ -5,8 +5,8 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::Node;
-use best_peer_runtime::{ImageRef, Runtime};
+use windlet_node_member::Node;
+use windlet_node_runtime::{ImageRef, Runtime};
 use support::*;
 
 const RUNTIME: &str = "llama.cpp-server-cuda";
@@ -14,23 +14,23 @@ const IMAGE: &str =
     "registry.door.example/stacks/llama.cpp-server-cuda@sha256:ae676f2ecfdeb66db48b7c32f1f013c62cdbc3e380b1f6e8b425c981dd34ac99";
 const PULL_TOKEN: &str = "runtime-pull-token-that-must-never-be-logged";
 
-async fn node_over(fake: &FakePlatform, engine: Arc<best_peer_runtime::Fake>, extra: &[(&str, &str)]) -> Arc<Node> {
+async fn node_over(fake: &FakePlatform, engine: Arc<windlet_node_runtime::Fake>, extra: &[(&str, &str)]) -> Arc<Node> {
     Node::new(settings(&fake.url, extra), Arc::new(card()), engine, quick())
         .await
         .unwrap()
 }
 
-async fn node_again(fake: &FakePlatform, engine: Arc<best_peer_runtime::Fake>, extra: &[(&str, &str)]) -> Arc<Node> {
+async fn node_again(fake: &FakePlatform, engine: Arc<windlet_node_runtime::Fake>, extra: &[(&str, &str)]) -> Arc<Node> {
     for _ in 0..100 {
         match Node::new(settings(&fake.url, extra), Arc::new(card()), engine.clone(), quick()).await {
             Ok(node) => return node,
-            Err(e) if e.contains("held by another best-peer-member") => {
+            Err(e) if e.contains("held by another windlet-node-member") => {
                 tokio::time::sleep(Duration::from_millis(20)).await
             }
             Err(e) => panic!("{e}"),
         }
     }
-    panic!("the node before never let BEST_PEER_MEMBER_DATA go")
+    panic!("the node before never let WINDLET_NODE_MEMBER_DATA go")
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn a_runtime_the_host_held_before_is_never_pulled_recorded_or_removed() {
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
     let node = node_over(&fake, engine.clone(), &[]).await;
 
     node.keep_runtimes().await;
@@ -109,7 +109,7 @@ async fn nothing_is_kept_when_it_is_turned_off_unnamed_unpinned_or_given_no_pull
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     let engine = Arc::new(engine());
-    let node = node_over(&fake, engine.clone(), &[("BEST_PEER_MEMBER_RUNTIMES", "off")]).await;
+    let node = node_over(&fake, engine.clone(), &[("WINDLET_NODE_MEMBER_RUNTIMES", "off")]).await;
     node.keep_runtimes().await;
     assert!(fake.runtimes_asked().is_empty(), "off asks nothing and pulls nothing");
     assert!(engine.pulled().is_empty());
@@ -175,7 +175,7 @@ async fn a_key_the_platform_refuses_for_the_runtimes_ends_the_node_and_asks_noth
     node.keep_runtimes().await;
     assert_eq!(fake.runtimes_asked().len(), 1, "a refused key asks nothing more");
     let ended = tokio::time::timeout(Duration::from_secs(5), node.run(std::future::pending())).await;
-    assert_eq!(ended.ok(), Some(best_peer_member::Ended::KeyRefused));
+    assert_eq!(ended.ok(), Some(windlet_node_member::Ended::KeyRefused));
 }
 
 #[tokio::test]
@@ -185,14 +185,14 @@ async fn turned_off_the_node_asks_nothing_and_removes_the_runtimes_it_downloaded
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     let engine = Arc::new(engine());
     let data = data_dir();
-    let node = node_over(&fake, engine.clone(), &[("BEST_PEER_MEMBER_DATA", &data)]).await;
+    let node = node_over(&fake, engine.clone(), &[("WINDLET_NODE_MEMBER_DATA", &data)]).await;
     node.keep_runtimes().await;
     drop(node);
 
     let node = node_again(
         &fake,
         engine.clone(),
-        &[("BEST_PEER_MEMBER_DATA", &data), ("BEST_PEER_MEMBER_RUNTIMES", "off")],
+        &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_RUNTIMES", "off")],
     )
     .await;
     node.keep_runtimes().await;
@@ -213,7 +213,7 @@ async fn a_runtime_whose_pull_fails_stays_recorded_and_is_pulled_at_the_next_sta
     let node = node_over(
         &fake,
         engine.clone(),
-        &[("BEST_PEER_MEMBER_DATA", &data), ("BEST_PEER_MEMBER_IMAGE_BOUND", "1G")],
+        &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_IMAGE_BOUND", "1G")],
     )
     .await;
     node.keep_runtimes().await;
@@ -228,7 +228,7 @@ async fn a_runtime_whose_pull_fails_stays_recorded_and_is_pulled_at_the_next_sta
     );
     drop(node);
 
-    let node = node_again(&fake, engine.clone(), &[("BEST_PEER_MEMBER_DATA", &data)]).await;
+    let node = node_again(&fake, engine.clone(), &[("WINDLET_NODE_MEMBER_DATA", &data)]).await;
     node.keep_runtimes().await;
     assert!(engine.holds(&ImageRef(IMAGE.into())).await.unwrap());
     assert_eq!(engine.pulled().len(), 2);
@@ -242,7 +242,7 @@ async fn a_runtime_on_a_registry_the_machine_does_not_allow_is_not_pulled() {
     fake.name_runtimes(&[(RUNTIME, elsewhere)]);
     fake.grant_runtime(RUNTIME, "ghcr.io", PULL_TOKEN);
     let engine = Arc::new(engine());
-    let node = node_over(&fake, engine.clone(), &[("BEST_PEER_MEMBER_REGISTRIES", "docker.io")]).await;
+    let node = node_over(&fake, engine.clone(), &[("WINDLET_NODE_MEMBER_REGISTRIES", "docker.io")]).await;
     node.keep_runtimes().await;
     assert!(
         engine.pulled().is_empty(),
@@ -264,7 +264,7 @@ async fn a_runtime_on_a_registry_that_is_not_a_public_address_is_not_pulled() {
     let fake = FakePlatform::start().await;
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         resolve: resolving_to(&["10.0.0.7"]),
         ..quick()
     };
@@ -348,8 +348,8 @@ async fn an_image_left_for_a_next_order_that_becomes_a_runtime_is_no_longer_coun
         &fake,
         engine.clone(),
         &[
-            ("BEST_PEER_MEMBER_DATA", &data),
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
         ],
     )
     .await;
@@ -370,7 +370,7 @@ async fn a_left_image_the_platform_then_names_a_runtime_is_recorded_and_removed_
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
     let data = data_dir();
     std::fs::create_dir_all(&data).unwrap();
     std::fs::set_permissions(&data, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
@@ -380,8 +380,8 @@ async fn a_left_image_the_platform_then_names_a_runtime_is_recorded_and_removed_
         &fake,
         engine.clone(),
         &[
-            ("BEST_PEER_MEMBER_DATA", &data),
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
         ],
     )
     .await;
@@ -407,8 +407,8 @@ async fn an_order_of_a_runtime_the_node_gave_up_on_leaves_its_image_to_be_remove
         &fake,
         engine.clone(),
         &[
-            ("BEST_PEER_MEMBER_DATA", &data),
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "3s"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "3s"),
         ],
     )
     .await;
@@ -451,7 +451,7 @@ async fn a_left_image_named_a_runtime_the_node_gave_up_on_counts_as_room_and_is_
     let fake = FakePlatform::start().await;
     fake.name_runtimes(&[("given-up", GIVEN_UP)]);
     let engine = Arc::new(
-        best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(GIVEN_UP.into())]).with_open_registry(),
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(GIVEN_UP.into())]).with_open_registry(),
     );
     engine.set_disk_room(100 << 30);
     let data = data_dir();
@@ -466,7 +466,7 @@ async fn a_left_image_named_a_runtime_the_node_gave_up_on_counts_as_room_and_is_
         { "image": GIVEN_UP, "left_at": now, "disk_bytes": 5u64 << 30, "engine_bytes": 5u64 << 30 }
     ]);
     std::fs::write(&left, entry.to_string()).unwrap();
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         resolve: resolving_to(&["10.0.0.7"]),
         ..quick()
     };
@@ -474,8 +474,8 @@ async fn a_left_image_named_a_runtime_the_node_gave_up_on_counts_as_room_and_is_
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_DATA", &data),
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "3s"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "3s"),
             ],
         ),
         Arc::new(card()),
@@ -520,7 +520,7 @@ async fn a_left_image_named_a_runtime_stays_on_record_while_a_runtime_before_it_
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     fake.grant_runtime("second", "registry.door.example", PULL_TOKEN);
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(SECOND.into())]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(SECOND.into())]).with_open_registry());
     engine.set_disk_room(100 << 30);
     let gate = engine.hold_pulls();
     let data = data_dir();
@@ -538,8 +538,8 @@ async fn a_left_image_named_a_runtime_stays_on_record_while_a_runtime_before_it_
         &fake,
         engine.clone(),
         &[
-            ("BEST_PEER_MEMBER_DATA", &data),
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
         ],
     )
     .await;

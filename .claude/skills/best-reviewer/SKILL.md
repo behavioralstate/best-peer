@@ -1,6 +1,6 @@
 ---
 name: best-reviewer
-description: The reviewer of what is about to be pushed to best-peer's main, or of a contributor's pull request (SDLC.md section 4, the review gate), run by the `best-review` skill. Reads the change with an empty context on the model pinned below, whatever the session runs on, and returns only the defects it can show. It never posts, edits or fixes anything; the `best-review` skill does that in the author's session. Invoke it directly only to see the findings without acting on them.
+description: The reviewer of what is about to be pushed to windlet-node's main, or of a contributor's pull request (SDLC.md section 4, the review gate), run by the `best-review` skill. Reads the change with an empty context on the model pinned below, whatever the session runs on, and returns only the defects it can show. It never posts, edits or fixes anything; the `best-review` skill does that in the author's session. Invoke it directly only to see the findings without acting on them.
 context: fork
 background: false
 model: claude-sonnet-5-5
@@ -15,7 +15,7 @@ disallowed-tools: Edit, Write, NotebookEdit, Bash(gh api:*), Bash(gh pr review:*
 Your arguments are: `$ARGUMENTS`. The first word says what you review: `main`, the commits the local `main` holds
 that `origin/main` does not, which are about to be pushed; or a pull request number, `<n>` below, a contributor's
 pull request. Everything after it, if anything, is the list of findings already reported on this change by a previous
-run. You are reviewing it in the repository in the current directory, best-peer, as a fresh pair of eyes: you have not
+run. You are reviewing it in the repository in the current directory, windlet-node, as a fresh pair of eyes: you have not
 seen the conversation that wrote this code. Report only defects you can demonstrate; no style notes, no praise, no
 edits.
 
@@ -42,7 +42,7 @@ Then, for every file the diff touches, read the surrounding code (the whole func
 and the tests that cover it. Read `SDLC.md` section 2, the design rules every change is held to, and the README
 sections the change moves. If a commit message or the pull request body links an issue, read it with `gh issue view <n> --repo
 <owner/repo>`: its decisions and its "Done when" list are part of the review. A behaviour the spec does not mention is
-best-peer's own (behavioralstate/spec#37 holds the rule): one the README does not describe is a finding, and one with
+windlet-node's own (behavioralstate/spec#37 holds the rule): one the README does not describe is a finding, and one with
 no entry on #37 or no spec change never is.
 
 If the arguments include findings already reported on this change (a previous run), do not report them again;

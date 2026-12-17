@@ -9,27 +9,27 @@ use crate::readings::gib;
 use crate::settings::Settings;
 
 pub const SETTABLE: [&str; 18] = [
-    "BEST_PEER_MEMBER_JOB_NETWORK",
-    "BEST_PEER_MEMBER_DISK_FLOOR",
-    "BEST_PEER_MEMBER_IMAGE_BOUND",
-    "BEST_PEER_MEMBER_PULL_BOUND",
-    "BEST_PEER_MEMBER_PULL_LONGEST",
-    "BEST_PEER_MEMBER_IMAGES_KEPT_FOR",
-    "BEST_PEER_MEMBER_JOB_MEMORY",
-    "BEST_PEER_MEMBER_CPUS",
-    "BEST_PEER_MEMBER_JOB_PIDS",
-    "BEST_PEER_MEMBER_JOB_FILES",
-    "BEST_PEER_MEMBER_LOG_BOUND",
-    "BEST_PEER_MEMBER_BUSY",
-    "BEST_PEER_MEMBER_BUSY_MEMORY",
-    "BEST_PEER_MEMBER_BUSY_UTILISATION",
-    "BEST_PEER_MEMBER_BUSY_AFTER",
-    "BEST_PEER_MEMBER_FREE_AFTER",
-    "BEST_PEER_MEMBER_READINGS_SECONDS",
-    "BEST_PEER_MEMBER_UPDATE_CHECK",
+    "WINDLET_NODE_MEMBER_JOB_NETWORK",
+    "WINDLET_NODE_MEMBER_DISK_FLOOR",
+    "WINDLET_NODE_MEMBER_IMAGE_BOUND",
+    "WINDLET_NODE_MEMBER_PULL_BOUND",
+    "WINDLET_NODE_MEMBER_PULL_LONGEST",
+    "WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR",
+    "WINDLET_NODE_MEMBER_JOB_MEMORY",
+    "WINDLET_NODE_MEMBER_CPUS",
+    "WINDLET_NODE_MEMBER_JOB_PIDS",
+    "WINDLET_NODE_MEMBER_JOB_FILES",
+    "WINDLET_NODE_MEMBER_LOG_BOUND",
+    "WINDLET_NODE_MEMBER_BUSY",
+    "WINDLET_NODE_MEMBER_BUSY_MEMORY",
+    "WINDLET_NODE_MEMBER_BUSY_UTILISATION",
+    "WINDLET_NODE_MEMBER_BUSY_AFTER",
+    "WINDLET_NODE_MEMBER_FREE_AFTER",
+    "WINDLET_NODE_MEMBER_READINGS_SECONDS",
+    "WINDLET_NODE_MEMBER_UPDATE_CHECK",
 ];
-pub const RETIRED: [&str; 1] = ["BEST_PEER_MEMBER_SPEED_TEST"];
-pub const PINNED: &str = "BEST_PEER_MEMBER_PINNED";
+pub const RETIRED: [&str; 1] = ["WINDLET_NODE_MEMBER_SPEED_TEST"];
+pub const PINNED: &str = "WINDLET_NODE_MEMBER_PINNED";
 pub const FILE: &str = "settings.json";
 pub const HELD_READINGS: u32 = 3;
 pub const MOST_WHY_CHARS: usize = 500;
@@ -177,15 +177,15 @@ pub(crate) fn within_the_machine(
     settings: &Settings,
 ) -> Result<(), String> {
     let raised = match name {
-        "BEST_PEER_MEMBER_JOB_MEMORY" => read.job_memory_bytes > own.job_memory_bytes,
-        "BEST_PEER_MEMBER_CPUS" => read.cpus > own.cpus,
-        "BEST_PEER_MEMBER_JOB_PIDS" => read.job_pids > own.job_pids,
-        "BEST_PEER_MEMBER_JOB_FILES" => read.job_files > own.job_files,
-        "BEST_PEER_MEMBER_JOB_NETWORK" => read.job_network && !own.job_network,
-        "BEST_PEER_MEMBER_DISK_FLOOR" => read.disk_floor_bytes < own.disk_floor_bytes,
+        "WINDLET_NODE_MEMBER_JOB_MEMORY" => read.job_memory_bytes > own.job_memory_bytes,
+        "WINDLET_NODE_MEMBER_CPUS" => read.cpus > own.cpus,
+        "WINDLET_NODE_MEMBER_JOB_PIDS" => read.job_pids > own.job_pids,
+        "WINDLET_NODE_MEMBER_JOB_FILES" => read.job_files > own.job_files,
+        "WINDLET_NODE_MEMBER_JOB_NETWORK" => read.job_network && !own.job_network,
+        "WINDLET_NODE_MEMBER_DISK_FLOOR" => read.disk_floor_bytes < own.disk_floor_bytes,
         _ => false,
     };
-    let set_by_owner = settings.machine_sets(name) || name == "BEST_PEER_MEMBER_DISK_FLOOR";
+    let set_by_owner = settings.machine_sets(name) || name == "WINDLET_NODE_MEMBER_DISK_FLOOR";
     match raised && set_by_owner {
         true => Err(format!(
             "{name}={text:?} goes past the machine's own value, which the platform may tighten and never loosen: the machine's owner changes it in the node's env"
@@ -201,14 +201,14 @@ fn within_the_disk(name: &str, text: &str, read: &Settings, free: Option<u64>) -
     let floor = read.disk_floor_bytes;
     let bound = read.image_bound_bytes;
     match name {
-        "BEST_PEER_MEMBER_DISK_FLOOR" if floor > free => Err(format!(
-            "BEST_PEER_MEMBER_DISK_FLOOR={text:?} is more than the disk where Docker keeps its images has free, {free} bytes ({}): set it to {free} bytes or less, or free disk on this machine",
+        "WINDLET_NODE_MEMBER_DISK_FLOOR" if floor > free => Err(format!(
+            "WINDLET_NODE_MEMBER_DISK_FLOOR={text:?} is more than the disk where Docker keeps its images has free, {free} bytes ({}): set it to {free} bytes or less, or free disk on this machine",
             gib(free)
         )),
-        "BEST_PEER_MEMBER_IMAGE_BOUND" if bound != 0 && bound > free.saturating_sub(floor) => {
+        "WINDLET_NODE_MEMBER_IMAGE_BOUND" if bound != 0 && bound > free.saturating_sub(floor) => {
             let most = free.saturating_sub(floor);
             Err(format!(
-                "BEST_PEER_MEMBER_IMAGE_BOUND={text:?} is more than the disk where Docker keeps its images can give an image, {most} bytes ({}), being {free} bytes free less the floor of {floor}: set it to {most} bytes or less, or to 0 for no bound, lower BEST_PEER_MEMBER_DISK_FLOOR, or free disk on this machine",
+                "WINDLET_NODE_MEMBER_IMAGE_BOUND={text:?} is more than the disk where Docker keeps its images can give an image, {most} bytes ({}), being {free} bytes free less the floor of {floor}: set it to {most} bytes or less, or to 0 for no bound, lower WINDLET_NODE_MEMBER_DISK_FLOOR, or free disk on this machine",
                 gib(most)
             ))
         }
@@ -234,26 +234,26 @@ pub fn report(settings: &Settings, refused: &[Refusal], waiting: bool) -> Value 
     let mut put = |name: &str, value: u64| {
         values.insert(name.to_string(), json!(value));
     };
-    put("BEST_PEER_MEMBER_JOB_NETWORK", flag(settings.job_network));
-    put("BEST_PEER_MEMBER_DISK_FLOOR", settings.disk_floor_bytes);
-    put("BEST_PEER_MEMBER_IMAGE_BOUND", settings.image_bound_bytes);
-    put("BEST_PEER_MEMBER_PULL_BOUND", settings.pull_bound.as_secs());
-    put("BEST_PEER_MEMBER_PULL_LONGEST", settings.pull_longest.as_secs());
-    put("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", settings.images_kept_for.as_secs());
-    put("BEST_PEER_MEMBER_JOB_MEMORY", settings.job_memory_bytes);
-    put("BEST_PEER_MEMBER_CPUS", u64::from(settings.cpus));
-    put("BEST_PEER_MEMBER_JOB_PIDS", settings.job_pids);
-    put("BEST_PEER_MEMBER_JOB_FILES", settings.job_files);
-    put("BEST_PEER_MEMBER_LOG_BOUND", settings.log_bound_bytes);
-    put("BEST_PEER_MEMBER_BUSY", flag(settings.busy.is_some()));
+    put("WINDLET_NODE_MEMBER_JOB_NETWORK", flag(settings.job_network));
+    put("WINDLET_NODE_MEMBER_DISK_FLOOR", settings.disk_floor_bytes);
+    put("WINDLET_NODE_MEMBER_IMAGE_BOUND", settings.image_bound_bytes);
+    put("WINDLET_NODE_MEMBER_PULL_BOUND", settings.pull_bound.as_secs());
+    put("WINDLET_NODE_MEMBER_PULL_LONGEST", settings.pull_longest.as_secs());
+    put("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", settings.images_kept_for.as_secs());
+    put("WINDLET_NODE_MEMBER_JOB_MEMORY", settings.job_memory_bytes);
+    put("WINDLET_NODE_MEMBER_CPUS", u64::from(settings.cpus));
+    put("WINDLET_NODE_MEMBER_JOB_PIDS", settings.job_pids);
+    put("WINDLET_NODE_MEMBER_JOB_FILES", settings.job_files);
+    put("WINDLET_NODE_MEMBER_LOG_BOUND", settings.log_bound_bytes);
+    put("WINDLET_NODE_MEMBER_BUSY", flag(settings.busy.is_some()));
     if let Some(busy) = &settings.busy {
-        put("BEST_PEER_MEMBER_BUSY_MEMORY", busy.memory_bytes);
-        put("BEST_PEER_MEMBER_BUSY_UTILISATION", u64::from(busy.utilisation_pct));
-        put("BEST_PEER_MEMBER_BUSY_AFTER", busy.busy_after.as_secs());
-        put("BEST_PEER_MEMBER_FREE_AFTER", busy.free_after.as_secs());
+        put("WINDLET_NODE_MEMBER_BUSY_MEMORY", busy.memory_bytes);
+        put("WINDLET_NODE_MEMBER_BUSY_UTILISATION", u64::from(busy.utilisation_pct));
+        put("WINDLET_NODE_MEMBER_BUSY_AFTER", busy.busy_after.as_secs());
+        put("WINDLET_NODE_MEMBER_FREE_AFTER", busy.free_after.as_secs());
     }
-    put("BEST_PEER_MEMBER_READINGS_SECONDS", settings.readings_every.as_secs());
-    put("BEST_PEER_MEMBER_UPDATE_CHECK", flag(settings.update_check));
+    put("WINDLET_NODE_MEMBER_READINGS_SECONDS", settings.readings_every.as_secs());
+    put("WINDLET_NODE_MEMBER_UPDATE_CHECK", flag(settings.update_check));
     let refused: Vec<Value> = refused
         .iter()
         .map(|r| json!({ "Name": r.name, "Why": r.why }))
@@ -271,19 +271,19 @@ mod tests {
         assert_eq!(pinned(Some(" , ")).unwrap(), Vec::<String>::new());
         assert_eq!(
             pinned(Some(
-                " BEST_PEER_MEMBER_CPUS, BEST_PEER_MEMBER_BUSY ,BEST_PEER_MEMBER_CPUS"
+                " WINDLET_NODE_MEMBER_CPUS, WINDLET_NODE_MEMBER_BUSY ,WINDLET_NODE_MEMBER_CPUS"
             ))
             .unwrap(),
-            vec!["BEST_PEER_MEMBER_CPUS".to_string(), "BEST_PEER_MEMBER_BUSY".to_string()]
+            vec!["WINDLET_NODE_MEMBER_CPUS".to_string(), "WINDLET_NODE_MEMBER_BUSY".to_string()]
         );
         for outside in [
-            "BEST_PEER_MEMBER_REGISTRIES",
-            "BEST_PEER_MEMBER_DOOR",
-            "best_peer_member_cpus",
+            "WINDLET_NODE_MEMBER_REGISTRIES",
+            "WINDLET_NODE_MEMBER_DOOR",
+            "windlet_node_member_cpus",
         ] {
             let why = pinned(Some(outside)).unwrap_err();
             assert!(
-                why.starts_with("BEST_PEER_MEMBER_PINNED") && why.contains(outside),
+                why.starts_with("WINDLET_NODE_MEMBER_PINNED") && why.contains(outside),
                 "{why}"
             );
         }
@@ -292,11 +292,11 @@ mod tests {
     #[test]
     fn a_pinned_setting_the_node_no_longer_has_is_passed_over_so_the_machine_still_starts() {
         assert_eq!(
-            pinned(Some("BEST_PEER_MEMBER_SPEED_TEST, BEST_PEER_MEMBER_CPUS")).unwrap(),
-            vec!["BEST_PEER_MEMBER_CPUS".to_string()]
+            pinned(Some("WINDLET_NODE_MEMBER_SPEED_TEST, WINDLET_NODE_MEMBER_CPUS")).unwrap(),
+            vec!["WINDLET_NODE_MEMBER_CPUS".to_string()]
         );
         assert_eq!(
-            pinned(Some("BEST_PEER_MEMBER_SPEED_TEST")).unwrap(),
+            pinned(Some("WINDLET_NODE_MEMBER_SPEED_TEST")).unwrap(),
             Vec::<String>::new()
         );
     }
@@ -304,24 +304,24 @@ mod tests {
     #[test]
     fn the_disk_floor_is_checked_before_the_image_bound_that_depends_on_it() {
         let at = |name: &str| SETTABLE.iter().position(|n| *n == name).unwrap();
-        assert!(at("BEST_PEER_MEMBER_DISK_FLOOR") < at("BEST_PEER_MEMBER_IMAGE_BOUND"));
+        assert!(at("WINDLET_NODE_MEMBER_DISK_FLOOR") < at("WINDLET_NODE_MEMBER_IMAGE_BOUND"));
     }
 
     #[test]
     fn none_of_what_stays_on_the_machine_is_settable() {
         for kept in [
-            "BEST_PEER_MEMBER_DOOR",
-            "BEST_PEER_MEMBER_ACCOUNT",
-            "BEST_PEER_MEMBER_NODE",
-            "BEST_PEER_MEMBER_NODE_KEY",
-            "BEST_PEER_MEMBER_ONBOARDING_TOKEN",
-            "BEST_PEER_MEMBER_DATA",
-            "BEST_PEER_MEMBER_REGISTRIES",
-            "BEST_PEER_MEMBER_CLEARTEXT",
-            "BEST_PEER_MEMBER_RELEASES",
-            "BEST_PEER_MEMBER_RUNTIMES",
-            "BEST_PEER_MEMBER_DISK_HELPER",
-            "BEST_PEER_MEMBER_PINNED",
+            "WINDLET_NODE_MEMBER_DOOR",
+            "WINDLET_NODE_MEMBER_ACCOUNT",
+            "WINDLET_NODE_MEMBER_NODE",
+            "WINDLET_NODE_MEMBER_NODE_KEY",
+            "WINDLET_NODE_MEMBER_ONBOARDING_TOKEN",
+            "WINDLET_NODE_MEMBER_DATA",
+            "WINDLET_NODE_MEMBER_REGISTRIES",
+            "WINDLET_NODE_MEMBER_CLEARTEXT",
+            "WINDLET_NODE_MEMBER_RELEASES",
+            "WINDLET_NODE_MEMBER_RUNTIMES",
+            "WINDLET_NODE_MEMBER_DISK_HELPER",
+            "WINDLET_NODE_MEMBER_PINNED",
         ] {
             assert!(!SETTABLE.contains(&kept), "{kept}");
         }

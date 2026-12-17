@@ -17,9 +17,9 @@
 
 use std::sync::Arc;
 
-use best_peer_door::auth::Credential;
-use best_peer_door::metrics::{Family, Kind, MetricsSource, METRICS_SCOPE};
-use best_peer_gpu::DeviceId;
+use windlet_node_door::auth::Credential;
+use windlet_node_door::metrics::{Family, Kind, MetricsSource, METRICS_SCOPE};
+use windlet_node_gpu::DeviceId;
 use serde_json::Value;
 
 use crate::domain::Service;
@@ -97,64 +97,64 @@ fn api_of(d: &Value) -> String {
 
 async fn families(peer: &Peer, who: &Credential) -> Vec<Family> {
     let mut info = Family::new(
-        "best_peer",
+        "windlet_node",
         Kind::Info,
         "This peer: its version and the accelerator driver it reads.",
     );
     let mut readable = Family::new(
-        "best_peer_hardware_readable",
+        "windlet_node_hardware_readable",
         Kind::Gauge,
         "1 when the peer read its hardware for this scrape, 0 when the driver did not answer: the device series are then absent.",
     );
     let mut d_info = Family::new(
-        "best_peer_device",
+        "windlet_node_device",
         Kind::Info,
         "What a device is: its name, every compute API it offers, and whether it is a whole card or a MIG instance.",
     );
-    let mut total = Family::new("best_peer_device_memory_total_bytes", Kind::Gauge, "A device's memory.").unit("bytes");
+    let mut total = Family::new("windlet_node_device_memory_total_bytes", Kind::Gauge, "A device's memory.").unit("bytes");
     let mut free = Family::new(
-        "best_peer_device_memory_free_bytes",
+        "windlet_node_device_memory_free_bytes",
         Kind::Gauge,
         "A device's memory free now, as the driver reports it.",
     )
     .unit("bytes");
     let mut promised = Family::new(
-        "best_peer_device_memory_promised_bytes",
+        "windlet_node_device_memory_promised_bytes",
         Kind::Gauge,
         "The memory on a device promised to what is admitted, starting or running there, every holder's; read by a credential approved for all or for metrics.",
     )
     .unit("bytes");
     let mut util = Family::new(
-        "best_peer_device_utilisation_ratio",
+        "windlet_node_device_utilisation_ratio",
         Kind::Gauge,
         "A device's compute utilisation, from 0 to 1, where the driver reports it.",
     );
     let mut temp = Family::new(
-        "best_peer_device_temperature_celsius",
+        "windlet_node_device_temperature_celsius",
         Kind::Gauge,
         "A device's temperature, where the driver reports it.",
     )
     .unit("celsius");
     let mut power = Family::new(
-        "best_peer_device_power_watts",
+        "windlet_node_device_power_watts",
         Kind::Gauge,
         "The power a device draws now, where the driver reports it.",
     )
     .unit("watts");
     let mut energy = Family::new(
-        "best_peer_device_energy_joules",
+        "windlet_node_device_energy_joules",
         Kind::Counter,
         "The energy a device has used since its driver loaded, where the driver reports it: what a stretch used is the difference, which sampled power misses.",
     )
     .unit("joules");
     let mut disk_free = Family::new(
-        "best_peer_disk_free_bytes",
+        "windlet_node_disk_free_bytes",
         Kind::Gauge,
         "The room for jobs' disks: free, less what is promised to jobs not given theirs yet.",
     )
     .unit("bytes");
     let mut disk_total = Family::new(
-        "best_peer_disk_total_bytes",
+        "windlet_node_disk_total_bytes",
         Kind::Gauge,
         "The largest disk one job may be given here: the file system less what is kept free, held to the disk helper's --most-bytes; the free room may exceed it.",
     )
@@ -233,49 +233,49 @@ async fn families(peer: &Peer, who: &Credential) -> Vec<Family> {
     }
 
     let mut dep_info = Family::new(
-        "best_peer_deployment",
+        "windlet_node_deployment",
         Kind::Info,
         "What a deployment is: its model, engine, device and holder, while it lives.",
     );
     let mut dep_phase = Family::new(
-        "best_peer_deployment_phase",
+        "windlet_node_deployment_phase",
         Kind::Gauge,
         "A deployment's phase as a set: 1 for the phase it is in, 0 for the others; gone once it ended.",
     );
     let mut dep_memory = Family::new(
-        "best_peer_deployment_memory_promised_bytes",
+        "windlet_node_deployment_memory_promised_bytes",
         Kind::Gauge,
         "The device memory promised to a deployment.",
     )
     .unit("bytes");
     let mut prompts = Family::new(
-        "best_peer_prompts",
+        "windlet_node_prompts",
         Kind::Counter,
         "A deployment's prompts while it lives, by outcome (answered, failed).",
     );
     let mut tokens = Family::new(
-        "best_peer_prompt_tokens",
+        "windlet_node_prompt_tokens",
         Kind::Counter,
         "The tokens the engine counted for a deployment's answered prompts, by kind (prompt, completion).",
     );
     let mut job_info = Family::new(
-        "best_peer_job",
+        "windlet_node_job",
         Kind::Info,
         "What a job is: its device and holder, while it runs.",
     );
     let mut job_phase = Family::new(
-        "best_peer_job_phase",
+        "windlet_node_job_phase",
         Kind::Gauge,
         "A job's phase as a set: 1 for the phase it is in, 0 for the others; gone once it ended.",
     );
     let mut job_memory = Family::new(
-        "best_peer_job_memory_promised_bytes",
+        "windlet_node_job_memory_promised_bytes",
         Kind::Gauge,
         "The device memory promised to a job; none for a job with no device.",
     )
     .unit("bytes");
     let mut queued = Family::new(
-        "best_peer_orders_waiting",
+        "windlet_node_orders_waiting",
         Kind::Gauge,
         "The orders of this peer's queue that wait for a device with their room, as the scraping credential reads them.",
     );
@@ -350,10 +350,10 @@ mod tests {
 
     #[test]
     fn a_key_held_to_the_accelerators_reads_no_members_cpu() {
-        let mut free = Family::new("best_peer_device_memory_free_bytes", Kind::Gauge, "Free.");
+        let mut free = Family::new("windlet_node_device_memory_free_bytes", Kind::Gauge, "Free.");
         free.sample(&[("peer", "a"), ("device", "gpu-0"), ("api", "cuda")], 8.0);
         free.sample(&[("peer", "a"), ("device", "cpu-0"), ("api", "cpu")], 64.0);
-        let mut info = Family::new("best_peer_device", Kind::Info, "What it is.");
+        let mut info = Family::new("windlet_node_device", Kind::Info, "What it is.");
         info.sample(&[("peer", "a"), ("device", "cpu-0"), ("api", "cpu")], 1.0);
         let held = held_to_accelerators(vec![free.clone(), info.clone()], true);
         assert_eq!(held.len(), 1, "{held:?}");

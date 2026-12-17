@@ -159,7 +159,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     fn dirs() -> (PathBuf, Dirs) {
-        let root = std::env::temp_dir().join(format!("best-peer-member-land-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("windlet-node-member-land-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(root.join("peer")).unwrap();
         let dirs = Dirs::of(&root);
         dirs.lay_out().unwrap();

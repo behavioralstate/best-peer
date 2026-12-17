@@ -160,7 +160,7 @@ async fn require_key(State(door): State<Shared>, req: Request, next: Next) -> Re
         if crate::metrics::reads_only(&c.grant) {
             return BestError::bad_request(
                 "FORBIDDEN",
-                "this credential was approved to read /metrics and nothing else: it sends no command and reads no query or event. Ask whoever controls the machine for a credential that may (best-peer approve <code> --may deploy, for one)",
+                "this credential was approved to read /metrics and nothing else: it sends no command and reads no query or event. Ask whoever controls the machine for a credential that may (windlet-node approve <code> --may deploy, for one)",
             )
             .into_response();
         }

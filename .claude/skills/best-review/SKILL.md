@@ -1,13 +1,13 @@
 ---
 name: best-review
-description: The review gate of best-peer (SDLC.md section 4, gate 2), mandatory before every push to main. With no argument it reviews what the local main holds that origin/main does not; with a number, a contributor's pull request. Always gets the findings from the `best-reviewer` skill, which runs with an empty context on the model it pins. For main, this session verifies each finding, fixes the real ones on main with a test in a `Review:` commit, runs the local gate again, and reports; for a pull request, it posts the findings as a comment-only review for the contributor to answer. Use before any push to main, when asked to review the work, to run the review gate, or to review a contributor's pull request; `/best-review` is how a maintainer types it.
+description: The review gate of windlet-node (SDLC.md section 4, gate 2), mandatory before every push to main. With no argument it reviews what the local main holds that origin/main does not; with a number, a contributor's pull request. Always gets the findings from the `best-reviewer` skill, which runs with an empty context on the model it pins. For main, this session verifies each finding, fixes the real ones on main with a test in a `Review:` commit, runs the local gate again, and reports; for a pull request, it posts the findings as a comment-only review for the contributor to answer. Use before any push to main, when asked to review the work, to run the review gate, or to review a contributor's pull request; `/best-review` is how a maintainer types it.
 argument-hint: "[pull-request number]"
 effort: high
 ---
 
 # Review
 
-The review gate of best-peer, mandatory before every push to `main` (SDLC.md section 4). The findings always come
+The review gate of windlet-node, mandatory before every push to `main` (SDLC.md section 4). The findings always come
 from the `best-reviewer` skill: a reviewer that has not seen this conversation, on the model it pins. This session
 verifies, fixes and answers them. Nothing here pushes, approves or merges: the push follows once the gate is passed,
 and a contributor's pull request is merged by a maintainer once its findings are answered, the local gate is green
@@ -49,7 +49,7 @@ For every finding, in order:
    reason, not fixed.
 2. **Fix** a real defect on `main`: a test on the fakes that fails without the fix where one applies, then the fix,
    matching the surrounding code and comments. A finding that reveals a design error is not patched: say so in the chat
-   and stop before the push; that goes back to the issue first. A behaviour the spec does not mention is best-peer's
+   and stop before the push; that goes back to the issue first. A behaviour the spec does not mention is windlet-node's
    own, in the README, never a reason to change the spec (behavioralstate/spec#37 holds the rule).
 3. **The local gate** after the fixes, as SDLC.md section 4 gate 1 asks: `scripts/gate.sh all` (`pwsh scripts/gate.ps1
    all` on Windows) must end in `GATE GREEN`. A red gate is reported as red, with the step that failed.

@@ -7,8 +7,8 @@
 
 use std::collections::HashSet;
 
-use best_peer_door::BestError;
-use best_peer_gpu::{Compute, Device, DeviceId, Host};
+use windlet_node_door::BestError;
+use windlet_node_gpu::{Compute, Device, DeviceId, Host};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -240,7 +240,7 @@ fn host_memory(whole: &Host, d: &Device) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use best_peer_gpu::Fake;
+    use windlet_node_gpu::Fake;
     use std::time::SystemTime;
 
     const GB: u64 = 1 << 30;

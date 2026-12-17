@@ -4,7 +4,7 @@
 > has. The run on a GPU host, in a workspace, with the prompt as a command, is
 > [workspace-from-the-manifest.md](workspace-from-the-manifest.md).
 
-The release gate of best-peer ([behavioralstate/spec#34](https://github.com/behavioralstate/spec/issues/34)): an LLM
+The release gate of windlet-node ([behavioralstate/spec#34](https://github.com/behavioralstate/spec/issues/34)): an LLM
 client connected through the published connector signs in to the door, reads the manifest, checks the hardware,
 deploys a model, follows the events, prompts the endpoint, runs a job and undeploys, with nothing written for it
 beyond the manifest. This file is the record of the run that passed: how it was set up, what it showed, and the
@@ -12,17 +12,17 @@ transcript.
 
 ## The run
 
-- **The door**: best-peer built from `7356234`, `BEST_PEER_RUNTIME=docker` on Docker Desktop (Linux containers), a
+- **The door**: windlet-node built from `7356234`, `WINDLET_NODE_RUNTIME=docker` on Docker Desktop (Linux containers), a
   fresh data directory, on a laptop with no accelerator adapter yet, so the hardware state shows the host CPU only.
 - **The client**: GitHub Copilot CLI 1.0.96, non-interactive (`copilot -p`), on the model its Auto setting routed to
   (Claude Sonnet 5.5). The one MCP server added for the run was the published connector, `@behavioralstate/best-mcp`
   2.5.7, with no connection configured, `BEST_MCP_ALLOW_LOCAL=true` because the door was on loopback, and its
   credential file in a scratch folder deleted afterwards. The client's built-in GitHub servers were disabled; the
   owner's connectors to other services stayed loaded and none was called. Every call in the transcript is to a
-  `best-peer-*` tool or to the client's own shell.
+  `windlet-node-*` tool or to the client's own shell.
 - **Nothing written for the agent**: the person's sentence at the top of the transcript is all it got. It read the
   manifest, both catalogues and three schema documents, and never saw this repository.
-- **The person's part**: the agent showed the link and the code; at the machine, `best-peer approve 8BB9-CB44`
+- **The person's part**: the agent showed the link and the code; at the machine, `windlet-node approve 8BB9-CB44`
   admitted it (the approval's own log says 18:37:44, eleven seconds after the client started; the transcript
   carries no clock for it), and the agent's next poll had the credential, which it never saw.
 - **The validator**: the tree the binary was built from passed `best-validate` 0.4.2 (BEST 0.9.17, conformant, 0 failures)
@@ -70,7 +70,7 @@ only as the connector's redaction.
 > 
 > If a step is refused, say exactly what the door answered and what you did about it. Do not read source code or files on this machine, and never print any credential.
 
-1. `best-peer-register_agent` {"name": "laptop-peer", "manifest": "http://127.0.0.1:7777/.well-known/best", "agent_label": "Copilot CLI on Riccardo's laptop"}
+1. `windlet-node-register_agent` {"name": "laptop-peer", "manifest": "http://127.0.0.1:7777/.well-known/best", "agent_label": "Copilot CLI on Riccardo's laptop"}
 
    ```
    {
@@ -90,7 +90,7 @@ Code: **8BB9-CB44**
 
 I'll poll for approval.
 
-2. `best-peer-exchange_device_code` {"connection": "laptop-peer"}
+2. `windlet-node-exchange_device_code` {"connection": "laptop-peer"}
 
    ```
    {
@@ -113,7 +113,7 @@ I'll poll for approval.
    <shellId: 0 completed with exit code 0>
    ```
 
-5. `best-peer-exchange_device_code` {"connection": "laptop-peer"}
+5. `windlet-node-exchange_device_code` {"connection": "laptop-peer"}
 
    ```
    {
@@ -143,10 +143,10 @@ I'll poll for approval.
 
 **The agent:** Signed in. Reading manifest and catalogues.
 
-6. `best-peer-get_manifest` {"connection": "laptop-peer"}
-7. `best-peer-get_query_catalogue` {"connection": "laptop-peer", "detail": "full"}
-8. `best-peer-get_command_catalogue` {"connection": "laptop-peer", "detail": "full"}
-9. `best-peer-get_workflows` {"connection": "laptop-peer"}
+6. `windlet-node-get_manifest` {"connection": "laptop-peer"}
+7. `windlet-node-get_query_catalogue` {"connection": "laptop-peer", "detail": "full"}
+8. `windlet-node-get_command_catalogue` {"connection": "laptop-peer", "detail": "full"}
+9. `windlet-node-get_workflows` {"connection": "laptop-peer"}
 
    ```
    {
@@ -209,10 +209,10 @@ I'll poll for approval.
    This endpoint publishes no workflows.
    ```
 
-10. `best-peer-execute_query` {"connection": "laptop-peer", "schema": "get-hardware-state"}
-11. `best-peer-get_command_schema` {"connection": "laptop-peer", "schema": "deploy-model", "version": "1.0"}
-12. `best-peer-get_command_schema` {"connection": "laptop-peer", "schema": "run-job", "version": "1.0"}
-13. `best-peer-get_command_schema` {"connection": "laptop-peer", "schema": "undeploy-model", "version": "1.0"}
+10. `windlet-node-execute_query` {"connection": "laptop-peer", "schema": "get-hardware-state"}
+11. `windlet-node-get_command_schema` {"connection": "laptop-peer", "schema": "deploy-model", "version": "1.0"}
+12. `windlet-node-get_command_schema` {"connection": "laptop-peer", "schema": "run-job", "version": "1.0"}
+13. `windlet-node-get_command_schema` {"connection": "laptop-peer", "schema": "undeploy-model", "version": "1.0"}
 
    ```
    {
@@ -309,14 +309,14 @@ I'll poll for approval.
 
 **The agent:** Step 1: one device, cpu-0 (cpu API, 13.5 GB free of 30.9 GB). Deploying with 1 GB = 1073741824 bytes.
 
-14. `best-peer-send_command` {"connection": "laptop-peer", "schema": "deploy-model", "version": "1.0", "data": {"model": "qwen2.5:0.5b", "engine": "ollama", "memory_bytes": 1073741824}}
+14. `windlet-node-send_command` {"connection": "laptop-peer", "schema": "deploy-model", "version": "1.0", "data": {"model": "qwen2.5:0.5b", "engine": "ollama", "memory_bytes": 1073741824}}
 
    ```
    Command accepted. ID: 190f65b9-3e89-47bc-8bad-c03ab5c17ba1
    Correlation ID: 190f65b9-3e89-47bc-8bad-c03ab5c17ba1 — pass it as get_events / sample_event_stream params {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1"} to observe the outcome events.
    ```
 
-15. `best-peer-sample_event_stream` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1"}, "max_seconds": 120, "max_events": 20}
+15. `windlet-node-sample_event_stream` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1"}, "max_seconds": 120, "max_events": 20}
 
    ```
    17:38:26 ImagePulling {"image": "ollama/ollama", "progress_pct": 6}
@@ -344,8 +344,8 @@ I'll poll for approval.
 
 **The agent:** Progress events are noisy; I'll poll for the terminal ones.
 
-16. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
-17. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
+16. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
+17. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
 
    ```
    (no events)
@@ -363,9 +363,9 @@ I'll poll for approval.
    <shellId: 1 completed with exit code 0>
    ```
 
-19. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
-20. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
-21. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "WeightsLoading"}}
+19. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
+20. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
+21. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "WeightsLoading"}}
 
    ```
    (no events)
@@ -381,8 +381,8 @@ I'll poll for approval.
    (no events)
    ```
 
-22. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "ImagePulled"}}
-23. `best-peer-sample_event_stream` {"connection": "laptop-peer", "max_events": 3, "max_seconds": 20, "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1"}}
+22. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "ImagePulled"}}
+23. `windlet-node-sample_event_stream` {"connection": "laptop-peer", "max_events": 3, "max_seconds": 20, "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1"}}
 
    ```
    (no events)
@@ -405,9 +405,9 @@ I'll poll for approval.
    <shellId: 2 completed with exit code 0>
    ```
 
-25. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
-26. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
-27. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "ImagePulled"}}
+25. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentReady"}}
+26. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "DeploymentFailed"}}
+27. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "190f65b9-3e89-47bc-8bad-c03ab5c17ba1", "type": "ImagePulled"}}
 
    ```
    17:41:54 DeploymentReady {"deployment": "dep-d90a5c5a8f24", "endpoint": "http://127.0.0.1:56935/v1", "engine": "ollama", "model": "qwen2.5:0.5b"}
@@ -432,7 +432,7 @@ I'll poll for approval.
    <shellId: 3 completed with exit code 0>
    ```
 
-29. `best-peer-send_command` {"connection": "laptop-peer", "data": {"image": "busybox", "args": ["echo", "hello from a job"]}, "schema": "run-job", "version": "1.0"}
+29. `windlet-node-send_command` {"connection": "laptop-peer", "data": {"image": "busybox", "args": ["echo", "hello from a job"]}, "schema": "run-job", "version": "1.0"}
 
    ```
    Command accepted. ID: fa27f22c-95c3-4e49-87f9-0c3bc7dd6938
@@ -440,7 +440,7 @@ I'll poll for approval.
    ```
 
 30. `powershell` {"command": "Start-Sleep 20"}
-31. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFinished"}}
+31. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFinished"}}
 
    ```
    
@@ -452,9 +452,9 @@ I'll poll for approval.
    (no events)
    ```
 
-32. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobStarted"}}
-33. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFailed"}}
-34. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "ImagePulled"}}
+32. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobStarted"}}
+33. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFailed"}}
+34. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "ImagePulled"}}
 
    ```
    17:42:11 JobStarted {"container": "f73c6d150f43a7cbbcfd34936a9ae6ea1ca82f125a0b0535f7e8235269868a14", "device": null, "image": "busybox", "job": "job-453af372a3e0", "memory_bytes": 0}
@@ -470,7 +470,7 @@ I'll poll for approval.
    17:42:08 ImagePulled {"image": "busybox"}
    ```
 
-35. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFinished"}}
+35. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "fa27f22c-95c3-4e49-87f9-0c3bc7dd6938", "type": "JobFinished"}}
 
    ```
    17:42:11 JobFinished {"exit_code": 0, "job": "job-453af372a3e0"}
@@ -478,15 +478,15 @@ I'll poll for approval.
 
 **The agent:** Job finished with exit 0. Undeploying.
 
-36. `best-peer-send_command` {"connection": "laptop-peer", "data": {"deployment": "dep-d90a5c5a8f24"}, "schema": "undeploy-model", "version": "1.0"}
+36. `windlet-node-send_command` {"connection": "laptop-peer", "data": {"deployment": "dep-d90a5c5a8f24"}, "schema": "undeploy-model", "version": "1.0"}
 
    ```
    Command accepted. ID: 2f6f07fe-b155-4333-8d6b-84e2beed5499
    Correlation ID: 2f6f07fe-b155-4333-8d6b-84e2beed5499 — pass it as get_events / sample_event_stream params {"correlationId": "2f6f07fe-b155-4333-8d6b-84e2beed5499"} to observe the outcome events.
    ```
 
-37. `best-peer-get_events` {"connection": "laptop-peer", "params": {"correlationId": "2f6f07fe-b155-4333-8d6b-84e2beed5499"}}
-38. `best-peer-execute_query` {"connection": "laptop-peer", "schema": "get-workloads"}
+37. `windlet-node-get_events` {"connection": "laptop-peer", "params": {"correlationId": "2f6f07fe-b155-4333-8d6b-84e2beed5499"}}
+38. `windlet-node-execute_query` {"connection": "laptop-peer", "schema": "get-workloads"}
 
    ```
    17:42:37 Undeployed {"deployment": "dep-d90a5c5a8f24", "model": "qwen2.5:0.5b"}

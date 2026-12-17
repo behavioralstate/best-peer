@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::settings::Settings;
 
 pub const KEY_UNSENDABLE: &str =
-    "BEST_PEER_MEMBER_NODE_KEY holds a character an HTTP header cannot carry: copy the key again as the site showed it";
+    "WINDLET_NODE_MEMBER_NODE_KEY holds a character an HTTP header cannot carry: copy the key again as the site showed it";
 pub const LONGEST_THROTTLE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ impl std::fmt::Display for Sent {
     }
 }
 
-pub const KEY_REFUSED: &str = "the platform refused the node's key: it is no longer valid, so the node stops and sends nothing more; register the node again on the site for a new key and set it as BEST_PEER_MEMBER_NODE_KEY";
+pub const KEY_REFUSED: &str = "the platform refused the node's key: it is no longer valid, so the node stops and sends nothing more; register the node again on the site for a new key and set it as WINDLET_NODE_MEMBER_NODE_KEY";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Room {
@@ -86,7 +86,7 @@ pub struct Landing {
 }
 
 pub enum Credential {
-    Granted(best_peer_runtime::RegistryToken),
+    Granted(windlet_node_runtime::RegistryToken),
     NotNeeded,
     Unavailable(Sent),
 }
@@ -144,7 +144,7 @@ impl Platform {
         let client = reqwest::Client::builder()
             .connect_timeout(bound)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("windlet-node-member/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| format!("the HTTP client could not be made: {e}"))?;
         Ok(Self {
@@ -198,7 +198,7 @@ impl Platform {
 
     fn key_header(&self) -> Result<reqwest::header::HeaderValue, String> {
         let mut value = reqwest::header::HeaderValue::from_str(self.key.expose()).map_err(|_| {
-            "BEST_PEER_MEMBER_NODE_KEY holds characters a header cannot carry: copy the key again".to_string()
+            "WINDLET_NODE_MEMBER_NODE_KEY holds characters a header cannot carry: copy the key again".to_string()
         })?;
         value.set_sensitive(true);
         Ok(value)
@@ -518,7 +518,7 @@ impl Platform {
             return match answer {
                 Some(v) => match (v["registry"].as_str(), v["token"].as_str()) {
                     (Some(registry), Some(token)) if !registry.is_empty() && !token.is_empty() => {
-                        Credential::Granted(best_peer_runtime::RegistryToken::new(registry, token))
+                        Credential::Granted(windlet_node_runtime::RegistryToken::new(registry, token))
                     }
                     _ => Credential::Unavailable(Sent::Unanswered(
                         "the platform's pull credential named no registry or no token".into(),
@@ -557,14 +557,14 @@ impl Platform {
             .collect()
     }
 
-    pub async fn runtime_credential(&self, name: &str) -> Result<best_peer_runtime::RegistryToken, String> {
+    pub async fn runtime_credential(&self, name: &str) -> Result<windlet_node_runtime::RegistryToken, String> {
         let answer = self
             .node_query("get-pull-credential", &[("runtime", name)])
             .await?
             .ok_or("the platform lists that runtime no longer")?;
         match (answer["registry"].as_str(), answer["token"].as_str()) {
             (Some(registry), Some(token)) if !registry.is_empty() && !token.is_empty() => {
-                Ok(best_peer_runtime::RegistryToken::new(registry, token))
+                Ok(windlet_node_runtime::RegistryToken::new(registry, token))
             }
             _ => Err("the platform's pull credential named no registry or no token".into()),
         }

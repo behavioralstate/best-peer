@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use best_peer_gpu::{Availability, DeviceId, Host, Usage};
+use windlet_node_gpu::{Availability, DeviceId, Host, Usage};
 
 use crate::settings::parse_memory;
 
@@ -39,29 +39,29 @@ pub fn thresholds(
         Some("off") => false,
         Some(other) => {
             return Err(format!(
-                "BEST_PEER_MEMBER_BUSY={other:?} is not a setting: on (the default) finds when the owner uses a card, off never does"
+                "WINDLET_NODE_MEMBER_BUSY={other:?} is not a setting: on (the default) finds when the owner uses a card, off never does"
             ))
         }
     };
     let mut t = Thresholds::default();
     if let Some(m) = memory {
-        t.memory_bytes = parse_memory(m).map_err(|why| format!("BEST_PEER_MEMBER_BUSY_MEMORY: {why}"))?;
+        t.memory_bytes = parse_memory(m).map_err(|why| format!("WINDLET_NODE_MEMBER_BUSY_MEMORY: {why}"))?;
     }
     if let Some(u) = utilisation {
         t.utilisation_pct = match u.trim().parse::<u8>() {
             Ok(n) if n <= 100 => n,
             _ => {
                 return Err(format!(
-                    "BEST_PEER_MEMBER_BUSY_UTILISATION={u:?} is not a percentage: write a whole number from 0 to 100"
+                    "WINDLET_NODE_MEMBER_BUSY_UTILISATION={u:?} is not a percentage: write a whole number from 0 to 100"
                 ))
             }
         };
     }
     if let Some(a) = busy_after {
-        t.busy_after = parse_duration(a).map_err(|why| format!("BEST_PEER_MEMBER_BUSY_AFTER: {why}"))?;
+        t.busy_after = parse_duration(a).map_err(|why| format!("WINDLET_NODE_MEMBER_BUSY_AFTER: {why}"))?;
     }
     if let Some(f) = free_after {
-        t.free_after = parse_duration(f).map_err(|why| format!("BEST_PEER_MEMBER_FREE_AFTER: {why}"))?;
+        t.free_after = parse_duration(f).map_err(|why| format!("WINDLET_NODE_MEMBER_FREE_AFTER: {why}"))?;
     }
     Ok(on.then_some(t))
 }
@@ -187,7 +187,7 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use best_peer_gpu::{Fake, Gpu, Process};
+    use windlet_node_gpu::{Fake, Gpu, Process};
 
     const GB: u64 = 1 << 30;
 
@@ -328,7 +328,7 @@ mod tests {
         assert!(
             thresholds(Some("off"), Some("nonsense"), None, None, None)
                 .unwrap_err()
-                .contains("BEST_PEER_MEMBER_BUSY_MEMORY"),
+                .contains("WINDLET_NODE_MEMBER_BUSY_MEMORY"),
             "a typo is told while owner use is off, not once it is turned on"
         );
         let t = thresholds(Some("on"), Some("4G"), Some("50"), Some("1m"), Some("10m"))
@@ -345,18 +345,18 @@ mod tests {
         );
         assert!(thresholds(Some("maybe"), None, None, None, None)
             .unwrap_err()
-            .contains("BEST_PEER_MEMBER_BUSY="));
+            .contains("WINDLET_NODE_MEMBER_BUSY="));
         assert!(thresholds(None, Some("lots"), None, None, None)
             .unwrap_err()
-            .contains("BEST_PEER_MEMBER_BUSY_MEMORY"));
+            .contains("WINDLET_NODE_MEMBER_BUSY_MEMORY"));
         assert!(thresholds(None, None, Some("101"), None, None)
             .unwrap_err()
-            .contains("BEST_PEER_MEMBER_BUSY_UTILISATION"));
+            .contains("WINDLET_NODE_MEMBER_BUSY_UTILISATION"));
         assert!(thresholds(None, None, None, Some("soon"), None)
             .unwrap_err()
-            .contains("BEST_PEER_MEMBER_BUSY_AFTER"));
+            .contains("WINDLET_NODE_MEMBER_BUSY_AFTER"));
         assert!(thresholds(None, None, None, None, Some("0"))
             .unwrap_err()
-            .contains("BEST_PEER_MEMBER_FREE_AFTER"));
+            .contains("WINDLET_NODE_MEMBER_FREE_AFTER"));
     }
 }

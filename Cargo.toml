@@ -21,7 +21,7 @@ members = [
 version = "0.0.45"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/behavioralstate/best-peer"
+repository = "https://github.com/windlet-io/Windlet.Node"
 
 [workspace.dependencies]
 async-trait = "0.1"

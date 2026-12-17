@@ -2,19 +2,19 @@
 # Proves the NVIDIA adapter and the Docker device hand-over on a GPU host, by hand, the way SDLC.md asks for every
 # adapter: the peer is started with the driver's library, the hardware state is read, a model is deployed on a card
 # in a container, prompted with the prompt command, and undeployed. The transcript it prints is what goes on the slice's
-# issue. Needs: a best-peer binary (a release archive, or a dry run's artifact), Docker with the NVIDIA container
+# issue. Needs: a windlet-node binary (a release archive, or a dry run's artifact), Docker with the NVIDIA container
 # toolkit, curl and python3. Nothing else is configured; the peer is approved from this same shell.
 #
-#   scripts/gpu-host-proof.sh [path to best-peer] [model]      default: ./best-peer, qwen2.5:0.5b
+#   scripts/gpu-host-proof.sh [path to windlet-node] [model]      default: ./windlet-node, qwen2.5:0.5b
 set -uo pipefail
 
-exe="${1:-./best-peer}"
+exe="${1:-./windlet-node}"
 model="${2:-qwen2.5:0.5b}"
-[ -x "$exe" ] || { echo "no executable at $exe (on Windows, give best-peer.exe)"; exit 2; }
+[ -x "$exe" ] || { echo "no executable at $exe (on Windows, give windlet-node.exe)"; exit 2; }
 data="$(mktemp -d)"
-export BEST_PEER_DATA="$data" BEST_PEER_LISTEN="127.0.0.1:7797" BEST_PEER_ENDPOINT="http://127.0.0.1:7797"
-export BEST_PEER_RUNTIME="${BEST_PEER_RUNTIME:-docker}"
-base="$BEST_PEER_ENDPOINT"
+export WINDLET_NODE_DATA="$data" WINDLET_NODE_LISTEN="127.0.0.1:7797" WINDLET_NODE_ENDPOINT="http://127.0.0.1:7797"
+export WINDLET_NODE_RUNTIME="${WINDLET_NODE_RUNTIME:-docker}"
+base="$WINDLET_NODE_ENDPOINT"
 say() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 j() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }
 events() {  # correlation id -> the event types and data, one per line, following nextCursor to the end
@@ -38,7 +38,7 @@ wait_outcome() {  # correlation id -> the completing event's type, polling the l
   echo "timeout"
 }
 
-say "best-peer: $("$exe" --version 2>&1)"
+say "windlet-node: $("$exe" --version 2>&1)"
 "$exe" 2> "$data/peer.log" &
 peer=$!
 trap 'kill $peer 2>/dev/null; rm -rf "$data"' EXIT
@@ -86,7 +86,7 @@ for x in d["devices"]:
   say "  outcome: $(wait_outcome gpu-proof-prompt)"
   answered=$(events gpu-proof-prompt | grep ' PromptAnswered ' | sed 's/^.*PromptAnswered //')
   [ -n "$answered" ] && say "  $(echo "$answered" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(repr(d["content"].strip()), "in", d["completion_tokens"], "tokens, finish", d["finish"])' 2>/dev/null || echo "$answered")"
-  say "container's view of the card: $(docker exec "$(docker ps -q --filter label=best-peer | head -1)" nvidia-smi --query-gpu=name,memory.used --format=csv,noheader 2>&1 | head -1)"
+  say "container's view of the card: $(docker exec "$(docker ps -q --filter label=windlet-node | head -1)" nvidia-smi --query-gpu=name,memory.used --format=csv,noheader 2>&1 | head -1)"
   say "undeploy:"
   u=$(python3 -c 'import json,sys,datetime; print(json.dumps({"specversion":"1.0","id":"gpu-proof-undeploy","source":"https://proof.local/agent","type":"UndeployModel","datacontenttype":"application/json","dataschema":sys.argv[1]+"/commands/undeploy-model/1.0","time":datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),"data":{"deployment":sys.argv[2]}}))' "$base" "$dep")
   curl -s -H "X-Api-Key: $key" -H "Content-Type: application/cloudevents+json" -d "$u" "$base/commands" > /dev/null

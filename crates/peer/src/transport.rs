@@ -20,7 +20,7 @@ pub trait Transport: Send + Sync + 'static {
     fn call(&self, req: Request<Body>) -> BoxFuture<'static, Result<Response<Body>, String>>;
 }
 
-/// Where this peer carries a credential in cleartext, from `BEST_PEER_CLEARTEXT`: on loopback alone, unless the
+/// Where this peer carries a credential in cleartext, from `WINDLET_NODE_CLEARTEXT`: on loopback alone, unless the
 /// operator says a VPN already encrypts the hop (`vpn`). The door it serves and the members its clouds reach are held
 /// to the same rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl Cleartext {
             None | Some("") => Ok(Cleartext::Loopback),
             Some("vpn") => Ok(Cleartext::Vpn),
             Some(t) => Err(format!(
-                "BEST_PEER_CLEARTEXT must be vpn, when a VPN already encrypts every hop to and from this peer, or unset, not {t:?}"
+                "WINDLET_NODE_CLEARTEXT must be vpn, when a VPN already encrypts every hop to and from this peer, or unset, not {t:?}"
             )),
         }
     }
@@ -74,7 +74,7 @@ pub fn is_loopback(host: &str) -> bool {
 }
 
 /// HTTP and HTTPS over TCP. HTTPS trusts the public roots and the PEM files given, which is how a member's own
-/// certificate is pinned: the file the member names at start, handed to the cloud as `BEST_PEER_TRUST`. A request
+/// certificate is pinned: the file the member names at start, handed to the cloud as `WINDLET_NODE_TRUST`. A request
 /// in cleartext off loopback is refused before it is sent, unless the operator said a VPN carries it, so a cloud's
 /// credential never travels in the clear to a member.
 pub struct Http {
@@ -124,7 +124,7 @@ impl Transport for Http {
         if !self.cleartext.allows(&url) {
             return Box::pin(async move {
                 Err(format!(
-                    "{url} is cleartext off loopback, and the credential would travel unencrypted: name the member by its https:// endpoint, or set BEST_PEER_CLEARTEXT=vpn on this peer when a VPN carries it"
+                    "{url} is cleartext off loopback, and the credential would travel unencrypted: name the member by its https:// endpoint, or set WINDLET_NODE_CLEARTEXT=vpn on this peer when a VPN carries it"
                 ))
             });
         }

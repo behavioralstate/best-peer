@@ -1,0 +1,12 @@
+[Unit]
+Description=windlet-node's Docker guard: the member's one way to the engine
+
+[Socket]
+ListenStream=/run/windlet-node-docker.sock
+SocketUser=root
+SocketGroup=windlet-node
+SocketMode=0660
+Accept=no
+
+[Install]
+WantedBy=sockets.target

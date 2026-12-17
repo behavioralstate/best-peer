@@ -1,4 +1,4 @@
-//! A job's disk for a peer that may not mount (behavioralstate/spec#169): `best-peer-disk`, run as root by systemd
+//! A job's disk for a peer that may not mount (behavioralstate/spec#169): `windlet-node-disk`, run as root by systemd
 //! for each connection to its socket, answers one request and exits, and the Docker runtime asks it with [`ask`].
 //! A request is one JSON line and so is its answer: `make` a disk of `bytes` for an id, `release` what the job left
 //! under `out/` to the peer, `remove` a disk, and `list` the disks there with the helper's directory. Nothing but the
@@ -362,11 +362,11 @@ pub struct Args {
     pub limits: Limits,
 }
 
-/// The usage `best-peer-disk --help` prints.
+/// The usage `windlet-node-disk --help` prints.
 pub const USAGE: &str =
-    "best-peer-disk: makes, releases and removes a job's disk for best-peer, one request per connection
+    "windlet-node-disk: makes, releases and removes a job's disk for windlet-node, one request per connection
 
-Run by systemd (best-peer-disk.socket, Accept=yes), the connection on its standard input and output.
+Run by systemd (windlet-node-disk.socket, Accept=yes), the connection on its standard input and output.
 
   --dir <absolute path>   where the disks are made; root's, closed to all but the peer's group (0750)
   --peer-user <name|uid>  the one caller it answers, by uid and primary group, and the owner of what it releases
@@ -490,7 +490,7 @@ mod tests {
     impl Disks for Asked {
         fn make(&self, id: &str, bytes: u64) -> Result<PathBuf, Refused> {
             self.0.borrow_mut().push(format!("make {id} {bytes}"));
-            Ok(PathBuf::from("/var/lib/best-peer-disk").join(id))
+            Ok(PathBuf::from("/var/lib/windlet-node-disk").join(id))
         }
         fn release(&self, id: &str) -> Result<(), Refused> {
             self.0.borrow_mut().push(format!("release {id}"));
@@ -502,7 +502,7 @@ mod tests {
         }
         fn list(&self) -> Result<(PathBuf, Vec<String>), Refused> {
             self.0.borrow_mut().push("list".into());
-            Ok(("/var/lib/best-peer-disk".into(), vec!["job-0123456789ab".into()]))
+            Ok(("/var/lib/windlet-node-disk".into(), vec!["job-0123456789ab".into()]))
         }
     }
 
@@ -631,8 +631,8 @@ mod tests {
 
     #[test]
     fn the_peer_is_found_in_the_passwd_file_by_its_name_or_its_uid_with_its_primary_group() {
-        let passwd = "root:x:0:0:root:/root:/bin/bash\nbest-peer:x:990:985::/var/lib/best-peer:/usr/sbin/nologin\n";
-        assert_eq!(peer_in(passwd, "best-peer"), Some(PEER));
+        let passwd = "root:x:0:0:root:/root:/bin/bash\nwindlet-node:x:990:985::/var/lib/windlet-node:/usr/sbin/nologin\n";
+        assert_eq!(peer_in(passwd, "windlet-node"), Some(PEER));
         assert_eq!(peer_in(passwd, "990"), Some(PEER));
         assert_eq!(peer_in(passwd, "nobody"), None);
         assert_eq!(peer_in(passwd, "985"), None);
@@ -645,11 +645,11 @@ mod tests {
         let given = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
         assert_eq!(
             args(&given(
-                "--dir /var/lib/best-peer-disk --peer-user best-peer --most-bytes 1T --most-disks 16"
+                "--dir /var/lib/windlet-node-disk --peer-user windlet-node --most-bytes 1T --most-disks 16"
             )),
             Ok(Args {
-                dir: "/var/lib/best-peer-disk".into(),
-                peer_user: "best-peer".into(),
+                dir: "/var/lib/windlet-node-disk".into(),
+                peer_user: "windlet-node".into(),
                 limits: Limits {
                     most_bytes: 1 << 40,
                     most_disks: 16
@@ -718,7 +718,7 @@ mod tests {
         assert_eq!(
             answer(make, 990, 985, PEER, LIMITS, &asked),
             Answer::Made {
-                path: "/var/lib/best-peer-disk/job-0123456789ab".into()
+                path: "/var/lib/windlet-node-disk/job-0123456789ab".into()
             }
         );
         assert_eq!(
@@ -746,7 +746,7 @@ mod tests {
         assert_eq!(
             answer(r#"{"request":"list"}"#, 990, 985, PEER, LIMITS, &asked),
             Answer::Listed {
-                dir: "/var/lib/best-peer-disk".into(),
+                dir: "/var/lib/windlet-node-disk".into(),
                 ids: vec!["job-0123456789ab".into()],
                 most_bytes: 1 << 40,
                 most_disks: 8

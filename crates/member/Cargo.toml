@@ -1,5 +1,5 @@
 [package]
-name = "best-peer-member"
+name = "windlet-node-member"
 description = "A peer as a member of a door that places work on it: it dials out, holds the door's stream, reports the host's readings, runs each placement in the closed box and reports the facts, with no inbound port."
 version.workspace = true
 edition.workspace = true
@@ -8,15 +8,15 @@ repository.workspace = true
 publish = false
 
 [lib]
-name = "best_peer_member"
+name = "windlet_node_member"
 path = "src/lib.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-best-peer-amdgpu = { path = "../amdgpu" }
-best-peer-docker = { path = "../docker" }
-best-peer-gpu = { path = "../gpu" }
-best-peer-nvml = { path = "../nvml" }
-best-peer-runtime = { path = "../runtime" }
+windlet-node-amdgpu = { path = "../amdgpu" }
+windlet-node-docker = { path = "../docker" }
+windlet-node-gpu = { path = "../gpu" }
+windlet-node-nvml = { path = "../nvml" }
+windlet-node-runtime = { path = "../runtime" }
 base64 = "0.23"
 bytes = "1"
 flate2 = "1"

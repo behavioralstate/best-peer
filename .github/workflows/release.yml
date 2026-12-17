@@ -3,7 +3,7 @@ name: release
 # A release is a tag `v<version>` on a commit of `main`, made by `scripts/release.sh`. The tag must say what
 # `Cargo.toml` says; the binaries must say it too. Three targets are built from the locked tree, archived with the
 # README and the licence, the Linux one with the disk helper and its units and the member's unit, summed with `latest` (the
-# release's commit) and `install-member.sh` (the member's installer), the sums signed by best-peer's release key
+# release's commit) and `install-member.sh` (the member's installer), the sums signed by windlet-node's release key
 # (`SHA256SUMS.sig`, checked against the key the installer holds before anything is published), attested (SLSA build
 # provenance) and published with notes made from the release commit's message and the commits since the previous release.
 # The release is made as a draft and published once every file is on it, since a published release is immutable.
@@ -44,7 +44,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; m=json.load(sys.stdin); print(next(p["version"] for p in m["packages"] if p["name"]=="best-peer"))')
+          version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; m=json.load(sys.stdin); print(next(p["version"] for p in m["packages"] if p["name"]=="windlet-node"))')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # Only a pushed tag publishes: a workflow_dispatch, even one started from a tag, builds and keeps.
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -108,8 +108,8 @@ jobs:
       # Each archive is published twice, byte for byte the same: under NAME, which carries the version, for pinning,
       # and under ALIAS, which does not, so `releases/latest/download/<ALIAS>` is always the newest release and the
       # README's commands never name a version. The folder inside is ALIAS, so `cd` needs no version either.
-      NAME: best-peer-${{ needs.check.outputs.version }}-${{ matrix.target }}
-      ALIAS: best-peer-${{ matrix.target }}
+      NAME: windlet-node-${{ needs.check.outputs.version }}-${{ matrix.target }}
+      ALIAS: windlet-node-${{ matrix.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -118,23 +118,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p best-peer --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p windlet-node --target ${{ matrix.target }}
       - if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: cargo build --release --locked -p best-peer-disk -p best-peer-docker-guard --target ${{ matrix.target }}
+        run: cargo build --release --locked -p windlet-node-disk -p windlet-node-docker-guard --target ${{ matrix.target }}
       - name: The binary says the version the tag says
         shell: bash
         run: |
           set -euo pipefail
-          bin=target/${{ matrix.target }}/release/best-peer
+          bin=target/${{ matrix.target }}/release/windlet-node
           [[ "${{ matrix.os }}" == windows-latest ]] && bin="$bin.exe"
           said=$("$bin" --version)
-          [[ "$said" == "best-peer ${{ needs.check.outputs.version }}" ]] || { echo "::error::the binary says '$said'"; exit 1; }
+          [[ "$said" == "windlet-node ${{ needs.check.outputs.version }}" ]] || { echo "::error::the binary says '$said'"; exit 1; }
           if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu ]]; then
             grep -q "$GITHUB_SHA" "$bin" || { echo "::error::the binary does not carry its build, $GITHUB_SHA"; exit 1; }
-            said=$(target/${{ matrix.target }}/release/best-peer-disk --version)
-            [[ "$said" == "best-peer-disk ${{ needs.check.outputs.version }}" ]] || { echo "::error::the disk helper says '$said'"; exit 1; }
-            said=$(target/${{ matrix.target }}/release/best-peer-docker-guard --version)
-            [[ "$said" == "best-peer-docker-guard ${{ needs.check.outputs.version }}" ]] || { echo "::error::the Docker guard says '$said'"; exit 1; }
+            said=$(target/${{ matrix.target }}/release/windlet-node-disk --version)
+            [[ "$said" == "windlet-node-disk ${{ needs.check.outputs.version }}" ]] || { echo "::error::the disk helper says '$said'"; exit 1; }
+            said=$(target/${{ matrix.target }}/release/windlet-node-docker-guard --version)
+            [[ "$said" == "windlet-node-docker-guard ${{ needs.check.outputs.version }}" ]] || { echo "::error::the Docker guard says '$said'"; exit 1; }
           fi
       - name: Archive
         shell: bash
@@ -143,13 +143,13 @@ jobs:
           mkdir -p "dist/$ALIAS"
           cp README.md LICENSE "dist/$ALIAS/"
           if [[ "${{ matrix.archive }}" == zip ]]; then
-            cp target/${{ matrix.target }}/release/best-peer.exe "dist/$ALIAS/"
+            cp target/${{ matrix.target }}/release/windlet-node.exe "dist/$ALIAS/"
             (cd dist && 7z a -tzip "$NAME.zip" "$ALIAS" > /dev/null)
           else
-            cp target/${{ matrix.target }}/release/best-peer "dist/$ALIAS/"
+            cp target/${{ matrix.target }}/release/windlet-node "dist/$ALIAS/"
             if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu ]]; then
-              cp target/${{ matrix.target }}/release/best-peer-disk packaging/best-peer-disk.socket packaging/best-peer-disk@.service crates/member/packaging/best-peer-member.service "dist/$ALIAS/"
-              cp target/${{ matrix.target }}/release/best-peer-docker-guard packaging/best-peer-docker-guard.socket packaging/best-peer-docker-guard.service "dist/$ALIAS/"
+              cp target/${{ matrix.target }}/release/windlet-node-disk packaging/windlet-node-disk.socket packaging/windlet-node-disk@.service crates/member/packaging/windlet-node-member.service "dist/$ALIAS/"
+              cp target/${{ matrix.target }}/release/windlet-node-docker-guard packaging/windlet-node-docker-guard.socket packaging/windlet-node-docker-guard.service "dist/$ALIAS/"
             fi
             tar -C dist -czf "dist/$NAME.tar.gz" "$ALIAS"
           fi
@@ -186,7 +186,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > dist/latest
           install -m 0755 packaging/install-member.sh dist/install-member.sh
           cd dist
-          sha256sum best-peer-* latest install-member.sh > SHA256SUMS
+          sha256sum windlet-node-* latest install-member.sh > SHA256SUMS
           cat SHA256SUMS
       - name: Sign the checksums with the release key, and check the signature against the key the installer holds
         env:
@@ -203,7 +203,7 @@ jobs:
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
-            dist/best-peer-*
+            dist/windlet-node-*
             dist/install-member.sh
       - name: Release notes, from the release commit's message and the commits since the previous release
         id: notes
@@ -213,7 +213,7 @@ jobs:
           version="${{ needs.check.outputs.version }}"
           previous=$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)
           {
-            echo "# best-peer $version"
+            echo "# windlet-node $version"
             echo
             # The message scripts/release.sh was given: it is the body of the release commit as well as the tag's
             # annotation, and the commit is read because the checkout action refetches the triggering tag as a
@@ -232,25 +232,25 @@ jobs:
             echo
             echo "## Run it"
             echo
-            echo "One binary, and on Linux the disk helper \`best-peer-disk\` with its two systemd units and \`best-peer-member.service\` beside it, for a peer run as a user of its own (the README's \"Run as a service with the disk helper\"). Download the archive for the machine, check it against \`SHA256SUMS\`, unpack it and run \`best-peer\` with the environment the README's Run section names; \`best-peer --version\` says \`best-peer $version\`. Each archive is here twice, byte for byte the same: under the name with the version, for pinning, and under the name without it, which \`releases/latest/download/<name>\` resolves to the newest release, as the README's commands use."
+            echo "One binary, and on Linux the disk helper \`windlet-node-disk\` with its two systemd units and \`windlet-node-member.service\` beside it, for a peer run as a user of its own (the README's \"Run as a service with the disk helper\"). Download the archive for the machine, check it against \`SHA256SUMS\`, unpack it and run \`windlet-node\` with the environment the README's Run section names; \`windlet-node --version\` says \`windlet-node $version\`. Each archive is here twice, byte for byte the same: under the name with the version, for pinning, and under the name without it, which \`releases/latest/download/<name>\` resolves to the newest release, as the README's commands use."
             echo
             echo "| Machine | Archive | Same file, unversioned |"
             echo "|---|---|---|"
-            echo "| Linux x86_64 (glibc 2.35 or newer) | \`best-peer-$version-x86_64-unknown-linux-gnu.tar.gz\` | \`best-peer-x86_64-unknown-linux-gnu.tar.gz\` |"
-            echo "| Windows x86_64 | \`best-peer-$version-x86_64-pc-windows-msvc.zip\` | \`best-peer-x86_64-pc-windows-msvc.zip\` |"
-            echo "| macOS Apple silicon | \`best-peer-$version-aarch64-apple-darwin.tar.gz\` | \`best-peer-aarch64-apple-darwin.tar.gz\` |"
+            echo "| Linux x86_64 (glibc 2.35 or newer) | \`windlet-node-$version-x86_64-unknown-linux-gnu.tar.gz\` | \`windlet-node-x86_64-unknown-linux-gnu.tar.gz\` |"
+            echo "| Windows x86_64 | \`windlet-node-$version-x86_64-pc-windows-msvc.zip\` | \`windlet-node-x86_64-pc-windows-msvc.zip\` |"
+            echo "| macOS Apple silicon | \`windlet-node-$version-aarch64-apple-darwin.tar.gz\` | \`windlet-node-aarch64-apple-darwin.tar.gz\` |"
             echo
-            echo "A GPU host joins a door as a member with \`install-member.sh\`, run as root, which installs the Linux archive's binary, disk helper and units and the root side of the member's upgrades, each checked against \`SHA256SUMS\`: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install-member.sh | sudo sh\`. \`latest\` names this release's build, the commit \`best-peer member\` says it runs."
+            echo "A GPU host joins a door as a member with \`install-member.sh\`, run as root, which installs the Linux archive's binary, disk helper and units and the root side of the member's upgrades, each checked against \`SHA256SUMS\`: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install-member.sh | sudo sh\`. \`latest\` names this release's build, the commit \`windlet-node member\` says it runs."
             echo
             echo "Every archive carries a build provenance attestation: \`gh attestation verify <archive> --repo ${GITHUB_REPOSITORY}\`."
           } > notes.md
           cat notes.md
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          name: best-peer ${{ needs.check.outputs.version }}
+          name: windlet-node ${{ needs.check.outputs.version }}
           body_path: notes.md
           files: |
-            dist/best-peer-*
+            dist/windlet-node-*
             dist/SHA256SUMS
             dist/SHA256SUMS.sig
             dist/latest

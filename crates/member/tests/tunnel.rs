@@ -7,10 +7,10 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use best_peer_member::node::door_of;
-use best_peer_member::proxy::{self, RELAY_PORT};
-use best_peer_member::Node;
-use best_peer_runtime::Network;
+use windlet_node_member::node::door_of;
+use windlet_node_member::proxy::{self, RELAY_PORT};
+use windlet_node_member::Node;
+use windlet_node_runtime::Network;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use support::*;
@@ -66,10 +66,10 @@ impl FakeGateway {
                 .await;
             return;
         }
-        assert!(head.contains("upgrade: best-peer-member-tunnel"), "{head}");
+        assert!(head.contains("upgrade: windlet-node-member-tunnel"), "{head}");
         socket
             .write_all(
-                b"HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: best-peer-member-tunnel\r\n\r\n",
+                b"HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: windlet-node-member-tunnel\r\n\r\n",
             )
             .await
             .unwrap();
@@ -146,14 +146,14 @@ fn placed_on_port(order: &str, port: u16) -> Value {
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     node: Arc<Node>,
     stop: Option<oneshot::Sender<()>>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 impl Up {
-    async fn on(engine: best_peer_runtime::Fake, tunnel: Option<&str>, network: &str) -> Self {
+    async fn on(engine: windlet_node_runtime::Fake, tunnel: Option<&str>, network: &str) -> Self {
         let engine = Arc::new(engine);
         let fake = FakePlatform::start().await;
         let answer = json!({ "answer": { "wanted_build": null, "upgrades": "manual", "tunnel": tunnel } }).to_string();
@@ -161,8 +161,8 @@ impl Up {
             fake.answer_next("ReportReadings", 201, &answer);
         }
         let env = [
-            ("BEST_PEER_MEMBER_JOB_NETWORK", network),
-            ("BEST_PEER_MEMBER_NODE_KEY", KEY),
+            ("WINDLET_NODE_MEMBER_JOB_NETWORK", network),
+            ("WINDLET_NODE_MEMBER_NODE_KEY", KEY),
         ];
         let node = Node::new(settings(&fake.url, &env), Arc::new(card()), engine.clone(), quick())
             .await
@@ -319,19 +319,19 @@ async fn an_order_with_a_port_opens_a_door_that_publishes_its_relay_and_a_job_wi
     up.until_told(ORDER, "JobStarted").await;
 
     let network = door_of(ORDER);
-    let door = futures::executor::block_on(best_peer_runtime::Runtime::named(up.engine.as_ref(), &network))
+    let door = futures::executor::block_on(windlet_node_runtime::Runtime::named(up.engine.as_ref(), &network))
         .unwrap()
         .unwrap();
     let door = up.engine.spec_of(&door).unwrap();
     assert_eq!(door.ports, vec![RELAY_PORT]);
     assert_eq!(
         door.env,
-        vec![("BEST_PEER_MEMBER_JOB_PORT".to_string(), "8080".to_string())],
+        vec![("WINDLET_NODE_MEMBER_JOB_PORT".to_string(), "8080".to_string())],
         "no sites asked for"
     );
     assert!(matches!(door.confinement.network, Network::Door { .. }));
 
-    let job = futures::executor::block_on(best_peer_runtime::Runtime::named(up.engine.as_ref(), ORDER))
+    let job = futures::executor::block_on(windlet_node_runtime::Runtime::named(up.engine.as_ref(), ORDER))
         .unwrap()
         .unwrap();
     let job = up.engine.spec_of(&job).unwrap();
@@ -354,13 +354,13 @@ async fn an_order_with_a_port_and_sites_gets_both_of_the_door() {
     up.fake.tell(1, placed).await;
     up.until_told(ORDER, "JobStarted").await;
 
-    let door = futures::executor::block_on(best_peer_runtime::Runtime::named(up.engine.as_ref(), &door_of(ORDER)))
+    let door = futures::executor::block_on(windlet_node_runtime::Runtime::named(up.engine.as_ref(), &door_of(ORDER)))
         .unwrap()
         .unwrap();
     let env: HashMap<String, String> = up.engine.spec_of(&door).unwrap().env.into_iter().collect();
-    assert_eq!(env["BEST_PEER_MEMBER_SITES"], "registry.ollama.ai");
-    assert_eq!(env["BEST_PEER_MEMBER_JOB_PORT"], "11434");
-    let job = futures::executor::block_on(best_peer_runtime::Runtime::named(up.engine.as_ref(), ORDER))
+    assert_eq!(env["WINDLET_NODE_MEMBER_SITES"], "registry.ollama.ai");
+    assert_eq!(env["WINDLET_NODE_MEMBER_JOB_PORT"], "11434");
+    let job = futures::executor::block_on(windlet_node_runtime::Runtime::named(up.engine.as_ref(), ORDER))
         .unwrap()
         .unwrap();
     let env: HashMap<String, String> = up.engine.spec_of(&job).unwrap().env.into_iter().collect();

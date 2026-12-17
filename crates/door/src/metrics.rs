@@ -9,7 +9,7 @@
 //! of another holder is not in its answer. The door adds the series of the whole door (commands, events, streams)
 //! for a credential approved for all or for [`METRICS_SCOPE`], the read-only scope a collector is approved for.
 //!
-//! Every series is named `best_peer_…`, in base units (`_bytes`, `_celsius`, `_watts`, `_ratio` from 0 to 1), with
+//! Every series is named `windlet_node_…`, in base units (`_bytes`, `_celsius`, `_watts`, `_ratio` from 0 to 1), with
 //! the labels it has; names say what is measured, never which vendor's tool measured it.
 
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ use futures::future::BoxFuture;
 use crate::auth::Credential;
 
 /// The scope that reads the whole door's series and nothing else: what a collector is approved for
-/// (`best-peer approve <code> --may metrics`), so it holds no right to deploy, run or prompt.
+/// (`windlet-node approve <code> --may metrics`), so it holds no right to deploy, run or prompt.
 pub const METRICS_SCOPE: &str = "metrics";
 
 /// Whether a credential was approved to read metrics and nothing else: it sends no command.
@@ -456,7 +456,7 @@ pub fn door_families(
     open_streams: usize,
 ) -> Vec<Family> {
     let mut a = Family::new(
-        "best_peer_commands_accepted",
+        "windlet_node_commands_accepted",
         Kind::Counter,
         "Commands the door accepted, by type, since it started.",
     );
@@ -464,7 +464,7 @@ pub fn door_families(
         a.sample(&[("command", command)], *n as f64);
     }
     let mut r = Family::new(
-        "best_peer_commands_refused",
+        "windlet_node_commands_refused",
         Kind::Counter,
         "Commands the door refused before accepting them, by type and refusal code, since it started.",
     );
@@ -472,7 +472,7 @@ pub fn door_families(
         r.sample(&[("command", &command), ("code", code)], n as f64);
     }
     let mut e = Family::new(
-        "best_peer_events",
+        "windlet_node_events",
         Kind::Counter,
         "Events the door told, by type, since its log began: placements (DeploymentStarted, JobStarted), failures, prompts answered.",
     );
@@ -480,7 +480,7 @@ pub fn door_families(
         e.sample(&[("event", event)], *n as f64);
     }
     let mut s = Family::new(
-        "best_peer_event_streams",
+        "windlet_node_event_streams",
         Kind::Gauge,
         "Event streams open on the door now.",
     );
@@ -494,13 +494,13 @@ mod tests {
 
     fn families() -> Vec<Family> {
         let mut free =
-            Family::new("best_peer_device_memory_free_bytes", Kind::Gauge, "Free device memory.").unit("bytes");
+            Family::new("windlet_node_device_memory_free_bytes", Kind::Gauge, "Free device memory.").unit("bytes");
         free.sample(&[("device", "GPU-1"), ("vendor", "nvidia")], 1024.0);
-        let mut c = Family::new("best_peer_events", Kind::Counter, "Events told,\nby type.");
+        let mut c = Family::new("windlet_node_events", Kind::Counter, "Events told,\nby type.");
         c.sample(&[("event", "Say \"hi\" \\ there")], 3.0);
-        let mut i = Family::new("best_peer_device", Kind::Info, "What a device is.");
+        let mut i = Family::new("windlet_node_device", Kind::Info, "What a device is.");
         i.sample(&[("device", "GPU-1"), ("name", "RTX")], 1.0);
-        let mut t = Family::new("best_peer_device_temperature_celsius", Kind::Gauge, "Temperature.").unit("celsius");
+        let mut t = Family::new("windlet_node_device_temperature_celsius", Kind::Gauge, "Temperature.").unit("celsius");
         t.sample(&[("device", "GPU-1")], 41.5);
         vec![free, c, i, t]
     }
@@ -515,26 +515,26 @@ mod tests {
         }
         assert_eq!(back, expected, "{text}");
         assert_eq!(render(&back, Format::Prometheus), text);
-        assert!(parse("best_peer_x{a=\"1\"} oops\n").unwrap_err().contains("line 1"));
+        assert!(parse("windlet_node_x{a=\"1\"} oops\n").unwrap_err().contains("line 1"));
         assert!(parse("<html>\n").is_err());
     }
 
     #[test]
     fn labelled_names_where_a_series_sits_whatever_the_series_says() {
-        let mut f = Family::new("best_peer_device_power_watts", Kind::Gauge, "Power.");
+        let mut f = Family::new("windlet_node_device_power_watts", Kind::Gauge, "Power.");
         f.sample(&[("device", "gpu-0")], 300.0);
         f.sample(&[("peer", "inner"), ("device", "gpu-1")], 200.0);
         let out = labelled(vec![f], &[("workspace", "ws-1"), ("cloud", "lab"), ("peer", "a")]);
         let text = render(&out, Format::Prometheus);
         assert!(
             text.contains(
-                "best_peer_device_power_watts{workspace=\"ws-1\",cloud=\"lab\",peer=\"a\",device=\"gpu-0\"} 300\n"
+                "windlet_node_device_power_watts{workspace=\"ws-1\",cloud=\"lab\",peer=\"a\",device=\"gpu-0\"} 300\n"
             ),
             "{text}"
         );
         assert!(
             text.contains(
-                "best_peer_device_power_watts{workspace=\"ws-1\",cloud=\"lab\",peer=\"a\",device=\"gpu-1\"} 200\n"
+                "windlet_node_device_power_watts{workspace=\"ws-1\",cloud=\"lab\",peer=\"a\",device=\"gpu-1\"} 200\n"
             ),
             "{text}"
         );
@@ -544,28 +544,28 @@ mod tests {
     fn the_prometheus_text_names_types_and_escapes() {
         let text = render(&families(), Format::Prometheus);
         assert!(
-            text.contains("# TYPE best_peer_device_memory_free_bytes gauge\n"),
+            text.contains("# TYPE windlet_node_device_memory_free_bytes gauge\n"),
             "{text}"
         );
         assert!(
-            text.contains("best_peer_device_memory_free_bytes{device=\"GPU-1\",vendor=\"nvidia\"} 1024\n"),
+            text.contains("windlet_node_device_memory_free_bytes{device=\"GPU-1\",vendor=\"nvidia\"} 1024\n"),
             "{text}"
         );
         assert!(
-            text.contains("# HELP best_peer_events_total Events told,\\nby type.\n"),
+            text.contains("# HELP windlet_node_events_total Events told,\\nby type.\n"),
             "{text}"
         );
-        assert!(text.contains("# TYPE best_peer_events_total counter\n"), "{text}");
+        assert!(text.contains("# TYPE windlet_node_events_total counter\n"), "{text}");
         assert!(
-            text.contains("best_peer_events_total{event=\"Say \\\"hi\\\" \\\\ there\"} 3\n"),
+            text.contains("windlet_node_events_total{event=\"Say \\\"hi\\\" \\\\ there\"} 3\n"),
             "{text}"
         );
         assert!(
-            text.contains("# TYPE best_peer_device_info gauge\n"),
+            text.contains("# TYPE windlet_node_device_info gauge\n"),
             "an info is a gauge of 1 here: {text}"
         );
         assert!(
-            text.contains("best_peer_device_temperature_celsius{device=\"GPU-1\"} 41.5\n"),
+            text.contains("windlet_node_device_temperature_celsius{device=\"GPU-1\"} 41.5\n"),
             "{text}"
         );
         assert!(!text.contains("# EOF") && !text.contains("# UNIT"), "{text}");
@@ -574,15 +574,15 @@ mod tests {
     #[test]
     fn openmetrics_names_families_without_suffixes_says_units_and_ends() {
         let text = render(&families(), Format::OpenMetrics);
-        assert!(text.contains("# TYPE best_peer_events counter\n"), "{text}");
-        assert!(text.contains("best_peer_events_total{"), "{text}");
-        assert!(text.contains("# TYPE best_peer_device info\n"), "{text}");
+        assert!(text.contains("# TYPE windlet_node_events counter\n"), "{text}");
+        assert!(text.contains("windlet_node_events_total{"), "{text}");
+        assert!(text.contains("# TYPE windlet_node_device info\n"), "{text}");
         assert!(
-            text.contains("best_peer_device_info{device=\"GPU-1\",name=\"RTX\"} 1\n"),
+            text.contains("windlet_node_device_info{device=\"GPU-1\",name=\"RTX\"} 1\n"),
             "{text}"
         );
         assert!(
-            text.contains("# UNIT best_peer_device_memory_free_bytes bytes\n"),
+            text.contains("# UNIT windlet_node_device_memory_free_bytes bytes\n"),
             "{text}"
         );
         assert!(text.ends_with("# EOF\n"), "{text}");
@@ -590,14 +590,14 @@ mod tests {
 
     #[test]
     fn a_family_named_twice_is_written_once() {
-        let mut a = Family::new("best_peer_x", Kind::Gauge, "X.");
+        let mut a = Family::new("windlet_node_x", Kind::Gauge, "X.");
         a.sample(&[("k", "1")], 1.0);
-        let mut b = Family::new("best_peer_x", Kind::Gauge, "Other help.");
+        let mut b = Family::new("windlet_node_x", Kind::Gauge, "Other help.");
         b.sample(&[("k", "2")], 2.0);
         let text = render(&[a, b], Format::Prometheus);
-        assert_eq!(text.matches("# TYPE best_peer_x gauge").count(), 1, "{text}");
+        assert_eq!(text.matches("# TYPE windlet_node_x gauge").count(), 1, "{text}");
         assert!(
-            text.contains("best_peer_x{k=\"1\"} 1\nbest_peer_x{k=\"2\"} 2\n"),
+            text.contains("windlet_node_x{k=\"1\"} 1\nwindlet_node_x{k=\"2\"} 2\n"),
             "{text}"
         );
     }
@@ -635,8 +635,8 @@ mod tests {
 
     #[test]
     fn a_quote_in_help_is_escaped_for_openmetrics_and_left_for_the_prometheus_text() {
-        let f = Family::new("best_peer_q", Kind::Gauge, "Say \"why\".");
-        assert!(render(std::slice::from_ref(&f), Format::OpenMetrics).contains("# HELP best_peer_q Say \\\"why\\\".\n"));
-        assert!(render(&[f], Format::Prometheus).contains("# HELP best_peer_q Say \"why\".\n"));
+        let f = Family::new("windlet_node_q", Kind::Gauge, "Say \"why\".");
+        assert!(render(std::slice::from_ref(&f), Format::OpenMetrics).contains("# HELP windlet_node_q Say \\\"why\\\".\n"));
+        assert!(render(&[f], Format::Prometheus).contains("# HELP windlet_node_q Say \"why\".\n"));
     }
 }

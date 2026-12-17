@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use best_peer_door::Envelope;
-use best_peer_engine::Kind;
-use best_peer_gpu::{Compute, DeviceId};
-use best_peer_runtime::{ContainerId, ImageRef};
+use windlet_node_door::Envelope;
+use windlet_node_engine::Kind;
+use windlet_node_gpu::{Compute, DeviceId};
+use windlet_node_runtime::{ContainerId, ImageRef};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,7 +136,7 @@ pub struct Order {
     /// Whether its credential runs on the accelerators alone.
     pub accelerators_only: bool,
     /// The isolation it asked for: it is placed only on a device that offers at least that.
-    pub isolation: Option<best_peer_runtime::Isolation>,
+    pub isolation: Option<windlet_node_runtime::Isolation>,
     /// 1, then 2 once a lost member's order was queued again.
     pub attempt: u32,
     /// When it was queued, this attempt, as `JobQueued` told it.
@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(s.orders["job-1"].queue_seconds, Some(60));
         assert_eq!(
             s.orders["job-1"].isolation,
-            Some(best_peer_runtime::Isolation::UserNamespace),
+            Some(windlet_node_runtime::Isolation::UserNamespace),
             "the ask is folded, so it holds after a restart"
         );
         assert_eq!(s.orders["job-2"].isolation, None);

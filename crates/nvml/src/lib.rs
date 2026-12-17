@@ -1,6 +1,6 @@
 //! The [`Gpu`] adapter for NVIDIA devices, through NVML (the library every NVIDIA driver installs: `libnvidia-ml.so`
 //! on Linux, `nvml.dll` on Windows). Loaded once at start; a host without it is told so and the peer refuses to
-//! start, since a GPU host that cannot see its cards is misconfigured, not accelerator-less (`BEST_PEER_GPU=none`
+//! start, since a GPU host that cannot see its cards is misconfigured, not accelerator-less (`WINDLET_NODE_GPU=none`
 //! says the latter). Every snapshot reads the cards live: memory, temperature, power, utilisation, and the CUDA
 //! version the driver offers, which is what a workload asks for. A card the operator split with MIG is reported as
 //! its instances, each a device of its own with its `MIG-…` UUID and its own memory, and not as the card: the card
@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use best_peer_gpu::{
+use windlet_node_gpu::{
     Availability, Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Process, Slicing, Usage, Vendor,
 };
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;

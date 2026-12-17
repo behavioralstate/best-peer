@@ -1,11 +1,11 @@
-//! TLS on the door, and the client side of `best-peer approve`. Rustls on ring: no system library, so the binary
-//! stays one file on every target. The certificate is the operator's (`BEST_PEER_TLS_CERT` and `BEST_PEER_TLS_KEY`,
+//! TLS on the door, and the client side of `windlet-node approve`. Rustls on ring: no system library, so the binary
+//! stays one file on every target. The certificate is the operator's (`WINDLET_NODE_TLS_CERT` and `WINDLET_NODE_TLS_KEY`,
 //! PEM files) or one the peer makes for itself at first start and keeps in its data directory, named in its log so
 //! that every client can pin it. The peer checks nothing about a certificate beyond that it loads: whose name it
 //! carries is the operator's business. ACME is not here: a private cloud has its own CA or pins.
 //!
 //! What the peer serves and where is written to `<data>/door` at start, the certificate it loaded included, so
-//! `best-peer approve`, which runs on the same machine with the same data directory, knows where to go and which
+//! `windlet-node approve`, which runs on the same machine with the same data directory, knows where to go and which
 //! certificate to trust: that one, by its bytes, and no other, whatever the file it came from holds by then.
 
 use std::io::Write;
@@ -46,17 +46,17 @@ impl Tls {
                 key: PathBuf::from(key),
             }),
             (Some(_), Some(_)) => Err(format!(
-                "BEST_PEER_ENDPOINT is {endpoint}, but a certificate is set: the endpoint a certificate serves starts with https://"
+                "WINDLET_NODE_ENDPOINT is {endpoint}, but a certificate is set: the endpoint a certificate serves starts with https://"
             )),
-            (Some(_), None) => Err("BEST_PEER_TLS_CERT is set without BEST_PEER_TLS_KEY: name the key's PEM file too, or unset both and the peer makes its own certificate".into()),
-            (None, Some(_)) => Err("BEST_PEER_TLS_KEY is set without BEST_PEER_TLS_CERT: name the certificate's PEM file too, or unset both and the peer makes its own certificate".into()),
+            (Some(_), None) => Err("WINDLET_NODE_TLS_CERT is set without WINDLET_NODE_TLS_KEY: name the key's PEM file too, or unset both and the peer makes its own certificate".into()),
+            (None, Some(_)) => Err("WINDLET_NODE_TLS_KEY is set without WINDLET_NODE_TLS_CERT: name the certificate's PEM file too, or unset both and the peer makes its own certificate".into()),
             (None, None) if https => Ok(Tls::Own),
             (None, None) => Ok(Tls::Off),
         }
     }
 }
 
-/// What the peer serves and where, for `best-peer approve`.
+/// What the peer serves and where, for `windlet-node approve`.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Record {
     pub listen: SocketAddr,
@@ -209,7 +209,7 @@ fn own(dir: &Path, names: &[String]) -> Result<(PathBuf, PathBuf, bool), String>
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let mut params = rcgen::CertificateParams::new(names.to_vec())
         .map_err(|e| format!("cannot put {names:?} on a certificate: {e}"))?;
-    params.distinguished_name.push(rcgen::DnType::CommonName, "best-peer");
+    params.distinguished_name.push(rcgen::DnType::CommonName, "windlet-node");
     params.not_before = now - time::Duration::days(1);
     params.not_after = now + time::Duration::days(10 * 365);
     let pair = rcgen::KeyPair::generate().map_err(|e| format!("cannot make a key: {e}"))?;
@@ -376,9 +376,9 @@ mod tests {
         let why = Tls::decide("http://peer.example.com", Some("c.pem"), Some("k.pem")).unwrap_err();
         assert!(why.contains("https://"), "{why}");
         let why = Tls::decide("https://peer.example.com", Some("c.pem"), None).unwrap_err();
-        assert!(why.contains("BEST_PEER_TLS_KEY"), "{why}");
+        assert!(why.contains("WINDLET_NODE_TLS_KEY"), "{why}");
         let why = Tls::decide("https://peer.example.com", None, Some("k.pem")).unwrap_err();
-        assert!(why.contains("BEST_PEER_TLS_CERT"), "{why}");
+        assert!(why.contains("WINDLET_NODE_TLS_CERT"), "{why}");
     }
 
     #[test]

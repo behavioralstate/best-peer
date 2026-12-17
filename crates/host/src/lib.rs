@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use best_peer_gpu::{Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Vendor};
+use windlet_node_gpu::{Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Vendor};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 
 pub struct HostCpu {
@@ -59,8 +59,8 @@ impl Gpu for HostCpu {
                 power_w: None,
                 utilisation_pct: Some(utilisation),
                 energy_j: None,
-                slicing: best_peer_gpu::Slicing::None,
-                availability: best_peer_gpu::Availability::Free,
+                slicing: windlet_node_gpu::Slicing::None,
+                availability: windlet_node_gpu::Availability::Free,
             }],
             observed_at: SystemTime::now(),
         })

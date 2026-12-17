@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use best_peer_gpu::{Combined, Gpu, GpuError};
+use windlet_node_gpu::{Combined, Gpu, GpuError};
 
 pub struct Chosen {
     pub gpu: Arc<dyn Gpu>,
@@ -60,7 +60,7 @@ pub fn unaddressed(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use best_peer_gpu::{Availability, Compute, Device, DeviceId, Fake, Memory, Slicing, Vendor};
+    use windlet_node_gpu::{Availability, Compute, Device, DeviceId, Fake, Memory, Slicing, Vendor};
 
     fn nvidia() -> Result<Box<dyn Gpu>, GpuError> {
         Ok(Box::new(

@@ -1,5 +1,5 @@
 [package]
-name = "best-peer-door"
+name = "windlet-node-door"
 description = "The BEST surface of a peer, written from the spec: manifest, catalogues, schema documents, command ingest with refusals and idempotency, the event log and its stream, queries, workflows, and sign-in by the device flow with an approver the peer owns."
 version.workspace = true
 edition.workspace = true

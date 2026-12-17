@@ -26,7 +26,7 @@ the cloud's, which a peer's differs from only in placing on its own devices and 
 
 ## Beside the platforms
 
-| What they offer | Verda batch jobs | RunPod Serverless | best-peer's cloud |
+| What they offer | Verda batch jobs | RunPod Serverless | windlet-node's cloud |
 |---|---|---|---|
 | Submit, asynchronously, and get an id | yes | `/run` | `run-job`, `JobQueued`'s `job` |
 | A synchronous call that waits for the result | no | `/runsync` | no: a command's outcome is always an event |

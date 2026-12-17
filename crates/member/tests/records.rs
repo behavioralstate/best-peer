@@ -7,9 +7,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::node::NODE_RESTARTED;
-use best_peer_member::Node;
-use best_peer_runtime::{Confinement, ContainerId, ImageRef, Runtime, Spec};
+use windlet_node_member::node::NODE_RESTARTED;
+use windlet_node_member::Node;
+use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime, Spec};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
@@ -17,15 +17,15 @@ use tokio::sync::oneshot;
 const IMAGE: &str = "ghcr.io/example/train:1";
 const THEIRS: &str = "ghcr.io/example/theirs:1";
 
-fn holding() -> Arc<best_peer_runtime::Fake> {
-    Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(THEIRS.into())]).with_open_registry())
+fn holding() -> Arc<windlet_node_runtime::Fake> {
+    Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(THEIRS.into())]).with_open_registry())
 }
 
-async fn started_outside(engine: &best_peer_runtime::Fake) -> ContainerId {
+async fn started_outside(engine: &windlet_node_runtime::Fake) -> ContainerId {
     started_named(engine, None).await
 }
 
-async fn started_named(engine: &best_peer_runtime::Fake, name: Option<&str>) -> ContainerId {
+async fn started_named(engine: &windlet_node_runtime::Fake, name: Option<&str>) -> ContainerId {
     engine
         .start(Spec {
             image: ImageRef(THEIRS.into()),
@@ -61,12 +61,12 @@ fn read_record(data: &str, order: &str) -> Value {
 struct Up {
     fake: FakePlatform,
     stop: oneshot::Sender<()>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 async fn node(fake: &FakePlatform, data: &str, runtime: Arc<dyn Runtime>) -> Arc<Node> {
     Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", data)]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", data)]),
         Arc::new(card()),
         runtime,
         quick(),
@@ -174,7 +174,7 @@ async fn a_container_found_by_its_orders_name_is_recorded_stopped_and_its_order_
     assert!(eventually(|| up.told("order-new", "JobFailed")).await);
     assert_eq!(
         up.of("order-new")[0]["data"]["reason"],
-        best_peer_member::node::HELD_UNSTOPPED
+        windlet_node_member::node::HELD_UNSTOPPED
     );
     *wrapped.refused_stop.lock().unwrap() = None;
     assert!(eventually(|| up.told("order-old", "JobFailed")).await);
@@ -204,7 +204,7 @@ async fn a_name_the_engine_cannot_answer_is_asked_again_until_it_does_and_its_co
     assert!(eventually(|| up.told("order-new", "JobFailed")).await);
     assert_eq!(
         up.of("order-new")[0]["data"]["reason"],
-        best_peer_member::node::HELD_UNSTOPPED,
+        windlet_node_member::node::HELD_UNSTOPPED,
         "the device is held while the engine cannot say"
     );
     assert!(
@@ -278,7 +278,7 @@ async fn a_name_the_engine_does_not_answer_in_time_holds_back_neither_the_stream
     assert!(eventually_for(WITHIN_THE_BOUND, || up.told("order-new", "JobFailed")).await);
     assert_eq!(
         up.of("order-new")[0]["data"]["reason"],
-        best_peer_member::node::HELD_UNSTOPPED,
+        windlet_node_member::node::HELD_UNSTOPPED,
         "the device is held while the engine is silent"
     );
     assert!(up.of("order-old").is_empty());
@@ -346,7 +346,7 @@ async fn a_container_found_by_its_orders_name_whose_id_cannot_be_recorded_is_sto
     assert_eq!(failed[0]["data"]["reason"], NODE_RESTARTED);
     let log = captured.text();
     assert_eq!(
-        log.matches("the run could not be recorded in BEST_PEER_MEMBER_DATA")
+        log.matches("the run could not be recorded in WINDLET_NODE_MEMBER_DATA")
             .count(),
         1,
         "{log}"
@@ -444,7 +444,7 @@ async fn a_run_is_recorded_when_placed_given_its_container_at_start_and_forgotte
     assert_eq!(placed_record["node"], NODE);
     assert_eq!(
         placed_record["account_sha256"],
-        best_peer_member::records::account_sha256(ACCOUNT)
+        windlet_node_member::records::account_sha256(ACCOUNT)
     );
     gate.add_permits(1);
     assert!(eventually(|| up.told("order-1", "JobStarted")).await);
@@ -496,7 +496,7 @@ async fn a_record_of_an_image_the_engine_held_before_its_pull_says_the_node_did_
 async fn an_image_a_record_says_the_node_pulled_is_removed_by_its_digest_when_its_order_is_ended_at_the_next_start() {
     let data = data_dir();
     let engine = Arc::new(
-        best_peer_runtime::Fake::new(
+        windlet_node_runtime::Fake::new(
             vec![DEVICE.into()],
             vec![ImageRef(IMAGE.into()), ImageRef(THEIRS.into())],
         )
@@ -521,7 +521,7 @@ async fn an_image_a_record_says_the_node_pulled_is_removed_by_its_digest_when_it
 #[tokio::test]
 async fn an_image_whose_order_ended_while_the_node_was_down_is_removed_though_images_are_kept() {
     let data = data_dir();
-    let engine = Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry());
+    let engine = Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry());
     let mine = ImageRef(IMAGE.into()).pinned("sha256:0a0b0c");
     engine.pull(&mine, Arc::new(|_| {})).await.unwrap();
     record_pulled(&data, "order-old", Some("fake-gone"), Some(&mine.0));
@@ -530,8 +530,8 @@ async fn an_image_whose_order_ended_while_the_node_was_down_is_removed_though_im
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_DATA", &data),
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
             ],
         ),
         Arc::new(card()),
@@ -549,7 +549,7 @@ async fn an_image_whose_order_ended_while_the_node_was_down_is_removed_though_im
 #[tokio::test]
 async fn a_crash_between_an_orders_record_and_left_json_removes_the_image_and_forgets_its_entry() {
     let data = data_dir();
-    let engine = Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry());
+    let engine = Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![]).with_open_registry());
     let mine = ImageRef(IMAGE.into()).pinned("sha256:0a0b0c");
     engine.pull(&mine, Arc::new(|_| {})).await.unwrap();
     record_pulled(&data, "order-old", Some("fake-gone"), Some(&mine.0));
@@ -561,8 +561,8 @@ async fn a_crash_between_an_orders_record_and_left_json_removes_the_image_and_fo
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_DATA", &data),
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
             ],
         ),
         Arc::new(card()),
@@ -583,7 +583,7 @@ async fn an_image_a_record_from_before_digests_names_by_tag_alone_is_left_on_the
     let (captured, _guard) = capture();
     let data = data_dir();
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
     record_pulled(&data, "order-old", Some("fake-gone"), None);
     let up = up(&data, engine.clone()).await;
     assert!(eventually(|| up.told("order-old", "JobFailed")).await);
@@ -600,7 +600,7 @@ async fn an_image_a_record_from_before_digests_names_by_tag_alone_is_left_on_the
 async fn an_image_a_record_does_not_say_the_node_pulled_is_never_removed() {
     let data = data_dir();
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
     record(&data, "order-old", Some("fake-gone"));
     let up = up(&data, engine.clone()).await;
     assert!(eventually(|| up.told("order-old", "JobFailed")).await);
@@ -693,10 +693,10 @@ async fn an_unreadable_record_is_moved_aside_and_told_once_and_a_partial_one_rem
 
 async fn patient(fake: &FakePlatform, data: &str) -> Arc<Node> {
     Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", data)]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", data)]),
         Arc::new(card()),
         holding(),
-        best_peer_member::Tuning {
+        windlet_node_member::Tuning {
             call_bound: Duration::from_secs(30),
             ..quick()
         },
@@ -738,7 +738,7 @@ async fn a_member_data_the_node_cannot_use_refuses_the_node_naming_it() {
     std::fs::create_dir_all(&shared).unwrap();
     mode(Path::new(&shared), 0o755);
     let why = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &shared)]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &shared)]),
         Arc::new(card()),
         holding(),
         quick(),
@@ -747,7 +747,7 @@ async fn a_member_data_the_node_cannot_use_refuses_the_node_naming_it() {
     .err()
     .unwrap();
     assert!(
-        why.starts_with("BEST_PEER_MEMBER_DATA") && why.contains("0700"),
+        why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("0700"),
         "{why}"
     );
     assert_eq!(
@@ -759,7 +759,7 @@ async fn a_member_data_the_node_cannot_use_refuses_the_node_naming_it() {
     let data = data_dir();
     let first = node(&fake, &data, holding()).await;
     let why = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]),
         Arc::new(card()),
         holding(),
         quick(),
@@ -768,7 +768,7 @@ async fn a_member_data_the_node_cannot_use_refuses_the_node_naming_it() {
     .err()
     .unwrap();
     assert!(
-        why.starts_with("BEST_PEER_MEMBER_DATA") && why.contains("another best-peer-member"),
+        why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("another windlet-node-member"),
         "{why}"
     );
     drop(first);
@@ -803,7 +803,7 @@ async fn a_stop_that_fails_keeps_the_order_and_its_device_until_a_stop_works_the
     assert!(eventually(|| up.told("order-2", "JobFailed")).await);
     assert_eq!(
         up.of("order-2")[0]["data"]["reason"],
-        best_peer_member::node::HELD_UNSTOPPED,
+        windlet_node_member::node::HELD_UNSTOPPED,
         "the device stays held while its container runs"
     );
     assert_eq!(
@@ -868,7 +868,7 @@ async fn a_run_whose_container_cannot_be_recorded_is_stopped_and_told_job_failed
     up.fake.tell(1, placed("order-1", NODE, DEVICE, IMAGE, &[])).await;
     assert!(eventually(|| up.told("order-1", "JobFailed")).await);
     let failed = up.of("order-1").into_iter().find(|f| f["type"] == "JobFailed").unwrap();
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::UNRECORDED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::UNRECORDED);
     assert!(
         up.told("order-1", "ImagePulled"),
         "the placement's own record failing did not stop the run"
@@ -978,7 +978,7 @@ async fn an_earlier_runs_container_holds_its_device_until_its_stop_works() {
     assert!(eventually(|| up.told("order-b", "JobFailed")).await);
     assert_eq!(
         up.of("order-b")[0]["data"]["reason"],
-        best_peer_member::node::HELD_UNSTOPPED
+        windlet_node_member::node::HELD_UNSTOPPED
     );
     up.fake.tell(2, placed("order-a", NODE, DEVICE, IMAGE, &[])).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1065,15 +1065,15 @@ fn a_node_stopped_while_its_records_are_read_comes_back_though_the_read_never_en
     let data = data_dir();
     let (keep, kept) = std::sync::mpsc::channel();
     let began = std::time::Instant::now();
-    best_peer_member::run_to_end(
+    windlet_node_member::run_to_end(
         async move {
             let fake = FakePlatform::start().await;
-            let tuning = best_peer_member::Tuning {
+            let tuning = windlet_node_member::Tuning {
                 call_bound: Duration::from_secs(30),
                 ..quick()
             };
             let node = Node::new(
-                settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]),
+                settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]),
                 Arc::new(card()),
                 holding(),
                 tuning,
@@ -1132,7 +1132,7 @@ async fn beside_an_unstopped_order(host_memory: Option<u64>) -> (Up, Arc<Wrapped
         std::fs::write(file, kept.to_string()).unwrap();
     }
     let engine = Arc::new(
-        best_peer_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![ImageRef(THEIRS.into())])
+        windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![ImageRef(THEIRS.into())])
             .with_open_registry(),
     );
     let left = started_named(&engine, Some("order-old")).await;
@@ -1142,9 +1142,9 @@ async fn beside_an_unstopped_order(host_memory: Option<u64>) -> (Up, Arc<Wrapped
     let node = Node::new(
         settings(
             &fake.url,
-            &[("BEST_PEER_MEMBER_DATA", &data), ("BEST_PEER_MEMBER_JOB_MEMORY", "1G")],
+            &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G")],
         ),
-        Arc::new(card().with_device(best_peer_gpu::Fake::cuda_card(
+        Arc::new(card().with_device(windlet_node_gpu::Fake::cuda_card(
             "GPU-test-1",
             "NVIDIA GeForce RTX 5090",
             32,
@@ -1184,7 +1184,7 @@ async fn an_order_left_unstopped_whose_record_names_no_host_memory_holds_all_the
     assert!(eventually(|| up.told("order-new", "JobFailed")).await);
     assert_eq!(
         up.of("order-new")[0]["data"]["reason"],
-        best_peer_member::node::HOST_MEMORY_HELD,
+        windlet_node_member::node::HOST_MEMORY_HELD,
         "its container was started before each held its order's floor, so it may hold all of it"
     );
     *wrapped.refused_stop.lock().unwrap() = None;

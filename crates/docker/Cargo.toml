@@ -1,5 +1,5 @@
 [package]
-name = "best-peer-docker"
+name = "windlet-node-docker"
 description = "The Runtime adapter over the Docker Engine API through bollard: pull, start with devices handed over, stop, follow what a container writes, and the engine's events. Thin; proven on a host by hand, never unit-tested."
 version.workspace = true
 edition.workspace = true
@@ -8,16 +8,16 @@ repository.workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-best-peer-disk = { path = "../disk" }
-best-peer-gpu = { path = "../gpu" }
-best-peer-runtime = { path = "../runtime" }
+windlet-node-disk = { path = "../disk" }
+windlet-node-gpu = { path = "../gpu" }
+windlet-node-runtime = { path = "../runtime" }
 bollard = "0.21"
 futures = "0.3"
 tokio = { workspace = true }
 tracing = "0.1"
 
 [dev-dependencies]
-best-peer-docker-guard = { path = "../guard" }
+windlet-node-docker-guard = { path = "../guard" }
 serde_json = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

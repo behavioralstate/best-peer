@@ -13,7 +13,7 @@ use tokio_yamux::{Config, Session, StreamHandle};
 
 use crate::settings::Key;
 
-const PROTOCOL: &str = "best-peer-member-tunnel";
+const PROTOCOL: &str = "windlet-node-member-tunnel";
 const MOST_STREAMS: usize = 1024;
 const MOST_FIRST_LINE: u64 = 128;
 const FIRST_LINE_BOUND: Duration = Duration::from_secs(10);
@@ -58,7 +58,7 @@ impl Holding {
         let mut client = reqwest::Client::builder()
             .connect_timeout(CONNECT_BOUND)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")));
+            .user_agent(concat!("windlet-node-member/", env!("CARGO_PKG_VERSION")));
         if public_only {
             client = client.dns_resolver(std::sync::Arc::new(crate::storage::PublicOnly));
         }

@@ -30,7 +30,7 @@ pub use node::{Ended, Node, Tuning};
 pub use settings::Settings;
 
 pub fn build() -> Option<&'static str> {
-    Some(env!("BEST_PEER_MEMBER_NODE_COMMIT")).filter(|c| !c.is_empty())
+    Some(env!("WINDLET_NODE_MEMBER_NODE_COMMIT")).filter(|c| !c.is_empty())
 }
 
 pub fn now() -> String {

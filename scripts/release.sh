@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cuts a release of best-peer: the version in Cargo.toml is the one source of truth, the tag `v<version>` on a
+# Cuts a release of windlet-node: the version in Cargo.toml is the one source of truth, the tag `v<version>` on a
 # commit of main is what publishes it (.github/workflows/release.yml builds, attests and publishes the binaries).
 #
 #   scripts/release.sh <version> -m "<what this release is, one or two sentences>"
@@ -42,8 +42,8 @@ trap 'git checkout -q -- Cargo.toml Cargo.lock; echo "nothing changed"' ERR
 CURRENT="$current" VERSION="$version" perl -pi -e 'if (!$done && s/^version = "\Q$ENV{CURRENT}\E"$/version = "$ENV{VERSION}"/) { $done = 1 }' Cargo.toml
 grep -q "^version = \"$version\"$" Cargo.toml || { echo "could not set the version in Cargo.toml"; false; }
 cargo update --workspace --offline -q 2>/dev/null || cargo update --workspace -q
-cargo build --release --locked -p best-peer -q
-[ "$(./target/release/best-peer --version)" = "best-peer $version" ] || { echo "the binary does not say $version"; false; }
+cargo build --release --locked -p windlet-node -q
+[ "$(./target/release/windlet-node --version)" = "windlet-node $version" ] || { echo "the binary does not say $version"; false; }
 
 git add Cargo.toml Cargo.lock
 git commit -q -m "Release $version" -m "$message"
@@ -53,4 +53,4 @@ trap 'echo "the push failed: main and v'"$version"' are only local. To try again
 git push origin main
 git push origin "v$version"
 trap - ERR
-echo "v$version pushed: https://github.com/behavioralstate/best-peer/actions/workflows/release.yml"
+echo "v$version pushed: https://github.com/windlet-io/Windlet.Node/actions/workflows/release.yml"

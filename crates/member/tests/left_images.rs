@@ -5,8 +5,8 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::{Ended, Node};
-use best_peer_runtime::{ImageRef, Runtime};
+use windlet_node_member::{Ended, Node};
+use windlet_node_runtime::{ImageRef, Runtime};
 use serde_json::Value;
 use support::*;
 use tokio::sync::oneshot;
@@ -17,31 +17,31 @@ const THIRD: &str = "ghcr.io/example/third:1";
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     data: String,
     stop: Option<oneshot::Sender<()>>,
     running: tokio::task::JoinHandle<Ended>,
 }
 
 impl Up {
-    async fn with(engine: best_peer_runtime::Fake, kept_for: &str) -> Self {
+    async fn with(engine: windlet_node_runtime::Fake, kept_for: &str) -> Self {
         let data = data_dir();
         Self::start(
             Arc::new(engine),
             card(),
             &[
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", kept_for),
-                ("BEST_PEER_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", kept_for),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
             ],
         )
         .await
     }
 
-    async fn start(engine: Arc<best_peer_runtime::Fake>, gpu: best_peer_gpu::Fake, env: &[(&str, &str)]) -> Self {
+    async fn start(engine: Arc<windlet_node_runtime::Fake>, gpu: windlet_node_gpu::Fake, env: &[(&str, &str)]) -> Self {
         let fake = FakePlatform::start().await;
         let data = env
             .iter()
-            .find(|(k, _)| *k == "BEST_PEER_MEMBER_DATA")
+            .find(|(k, _)| *k == "WINDLET_NODE_MEMBER_DATA")
             .unwrap()
             .1
             .to_string();
@@ -117,7 +117,7 @@ fn sharing(order: &str, device: &str, image: &str) -> Value {
     placed
 }
 
-fn plenty() -> best_peer_runtime::Fake {
+fn plenty() -> windlet_node_runtime::Fake {
     let engine = engine();
     engine.set_image_room(Some(500 << 30));
     engine
@@ -209,7 +209,7 @@ async fn a_pull_that_failed_leaves_nothing_behind() {
 #[tokio::test]
 async fn an_image_the_host_held_before_is_never_left_nor_removed() {
     let cuda = ImageRef("nvidia/cuda:12.8.0-base-ubuntu24.04".into());
-    let engine = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]);
+    let engine = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]);
     engine.registry_has(cuda.clone());
     engine.set_image_room(Some(1 << 30));
     let up = Up::with(engine, "1s").await;
@@ -230,8 +230,8 @@ async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_i
         engine.clone(),
         card(),
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
         ],
     )
     .await;
@@ -255,8 +255,8 @@ async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_i
         engine.clone(),
         card(),
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
         ],
     )
     .await;
@@ -280,11 +280,11 @@ async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_i
 #[tokio::test]
 async fn a_pull_that_ran_beside_another_counts_no_room_since_neither_can_tell_its_own() {
     let engine =
-        Arc::new(best_peer_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry());
+        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry());
     engine.set_image_room(Some(500 << 30));
     engine.set_disk_room(100 << 30);
     let gate = engine.hold_pulls();
-    let two = card().with_device(best_peer_gpu::Fake::cuda_card(
+    let two = card().with_device(windlet_node_gpu::Fake::cuda_card(
         "GPU-test-1",
         "NVIDIA GeForce RTX 5090",
         32,
@@ -294,9 +294,9 @@ async fn a_pull_that_ran_beside_another_counts_no_room_since_neither_can_tell_it
         engine.clone(),
         two,
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data_dir()),
-            ("BEST_PEER_MEMBER_JOB_MEMORY", "1G"),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+            ("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G"),
         ],
     )
     .await;
@@ -331,8 +331,8 @@ async fn an_image_the_owner_pruned_is_forgotten_and_no_longer_counted() {
         engine.clone(),
         card(),
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data_dir()),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
         ],
     )
     .await;
@@ -362,9 +362,9 @@ async fn a_private_image_left_on_the_node_still_asks_its_registry_with_each_orde
         engine.clone(),
         card(),
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data_dir()),
-            ("BEST_PEER_MEMBER_PULL_BOUND", "1s"),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+            ("WINDLET_NODE_MEMBER_PULL_BOUND", "1s"),
         ],
     )
     .await;
@@ -375,7 +375,7 @@ async fn a_private_image_left_on_the_node_still_asks_its_registry_with_each_orde
 
     up.fake.tell(2, placed("order-2", NODE, DEVICE, PRIVATE, &[])).await;
     let failed = up.until_told("order-2", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert!(up.of("order-2").iter().all(|f| f["type"] != "JobStarted"));
     assert_eq!(
         up.left().len(),
@@ -395,13 +395,13 @@ async fn a_removal_the_engine_never_answers_holds_up_no_reading() {
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "1s"),
-                ("BEST_PEER_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "1s"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
             ],
         ),
         Arc::new(card()),
         wrapped.clone(),
-        best_peer_member::node::Tuning {
+        windlet_node_member::node::Tuning {
             call_bound: Duration::from_secs(60),
             ..quick()
         },
@@ -437,8 +437,8 @@ async fn an_image_that_cannot_be_removed_costs_no_other_its_room_nor_one_not_due
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-                ("BEST_PEER_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
             ],
         ),
         Arc::new(card()),
@@ -493,8 +493,8 @@ async fn what_was_left_counts_as_room_only_while_no_order_runs_whose_image_could
         engine.clone(),
         card(),
         &[
-            ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-            ("BEST_PEER_MEMBER_DATA", &data_dir()),
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
         ],
     )
     .await;
@@ -530,8 +530,8 @@ async fn an_image_that_cannot_be_removed_counts_as_no_room() {
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-                ("BEST_PEER_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
             ],
         ),
         Arc::new(card()),
@@ -591,8 +591,8 @@ async fn a_left_json_that_cannot_be_read_is_said_in_the_log_and_the_node_starts(
             settings(
                 &fake.url,
                 &[
-                    ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-                    ("BEST_PEER_MEMBER_DATA", &data),
+                    ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                    ("WINDLET_NODE_MEMBER_DATA", &data),
                 ],
             ),
             Arc::new(card()),
@@ -631,8 +631,8 @@ async fn a_stuck_image_an_order_has_just_claimed_is_neither_removed_nor_evicted_
         settings(
             &fake.url,
             &[
-                ("BEST_PEER_MEMBER_IMAGES_KEPT_FOR", "7d"),
-                ("BEST_PEER_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
             ],
         ),
         Arc::new(card()),

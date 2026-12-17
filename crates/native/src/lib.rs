@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use best_peer_runtime::{
+use windlet_node_runtime::{
     ContainerId, Event, ImageRef, Isolation, Progress, Published, Runtime, RuntimeError, Spec, Started,
 };
 use tokio::sync::broadcast;
@@ -47,7 +47,7 @@ impl Runtime for NativeRuntime {
     async fn start(&self, spec: Spec) -> Result<Started, RuntimeError> {
         let Some(&port) = spec.ports.first() else {
             return Err(RuntimeError::Engine(
-                "no container engine on this host: a job needs Docker (BEST_PEER_RUNTIME=docker)".into(),
+                "no container engine on this host: a job needs Docker (WINDLET_NODE_RUNTIME=docker)".into(),
             ));
         };
         let id = ContainerId(format!("native-{port}"));

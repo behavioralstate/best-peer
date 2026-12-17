@@ -5,40 +5,40 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::Node;
-use best_peer_runtime::{Confinement, ContainerId, ImageRef, Runtime};
+use windlet_node_member::Node;
+use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     stop: Option<oneshot::Sender<()>>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 impl Up {
-    async fn with(engine: best_peer_runtime::Fake) -> Self {
+    async fn with(engine: windlet_node_runtime::Fake) -> Self {
         let engine = Arc::new(engine);
         Self::built(engine.clone(), engine, &[], quick()).await
     }
 
     async fn built(
-        engine: Arc<best_peer_runtime::Fake>,
+        engine: Arc<windlet_node_runtime::Fake>,
         runtime: Arc<dyn Runtime>,
         extra: &[(&str, &str)],
-        tuning: best_peer_member::Tuning,
+        tuning: windlet_node_member::Tuning,
     ) -> Self {
         Self::on(card(), engine, runtime, extra, tuning).await
     }
 
     async fn on(
-        card: best_peer_gpu::Fake,
-        engine: Arc<best_peer_runtime::Fake>,
+        card: windlet_node_gpu::Fake,
+        engine: Arc<windlet_node_runtime::Fake>,
         runtime: Arc<dyn Runtime>,
         extra: &[(&str, &str)],
-        tuning: best_peer_member::Tuning,
+        tuning: windlet_node_member::Tuning,
     ) -> Self {
         let fake = FakePlatform::start().await;
         let node = Node::new(settings(&fake.url, extra), Arc::new(card), runtime, tuning)
@@ -126,8 +126,8 @@ async fn a_placement_runs_through_pulling_pulled_started_and_finished_with_the_f
         spec.confinement,
         Confinement {
             memory_bytes: Some(
-                best_peer_member::settings::DEFAULT_JOB_MEMORY
-                    .min(best_peer_member::settings::default_job_memory())
+                windlet_node_member::settings::DEFAULT_JOB_MEMORY
+                    .min(windlet_node_member::settings::default_job_memory())
             ),
             ..Confinement::default()
         },
@@ -156,7 +156,7 @@ async fn a_placement_runs_through_pulling_pulled_started_and_finished_with_the_f
     assert_eq!(types[pulled..], ["ImagePulled", "JobStarted", "JobFinished"]);
     for f in up.of("order-1") {
         assert_eq!(f["specversion"], "1.0");
-        assert_eq!(f["source"], "best-peer-member/lab-a");
+        assert_eq!(f["source"], "windlet-node-member/lab-a");
         assert_eq!(f["correlationid"], "order-1");
         assert_eq!(f["data"]["job"], "order-1");
         assert_eq!(f["data"]["order"], "order-1");
@@ -413,12 +413,12 @@ async fn a_second_placement_on_a_device_this_node_runs_is_refused_with_job_faile
 #[tokio::test(flavor = "current_thread")]
 async fn a_pull_that_fails_is_job_failed_with_a_fixed_reason_and_the_engines_words_in_the_log_alone() {
     let (captured, _guard) = capture();
-    let up = Up::with(best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![])).await;
+    let up = Up::with(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![])).await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/missing:1", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert!(!up.types_of("order-1").contains(&"JobStarted".to_string()));
     assert!(captured.text().contains("image not found"), "{}", captured.text());
     up.stop().await;
@@ -433,7 +433,7 @@ async fn a_start_the_engine_refuses_is_job_failed_with_a_fixed_reason_and_the_en
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::ENGINE_REFUSED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::ENGINE_REFUSED);
     assert!(
         captured.text().contains("no room for the container on host-a"),
         "{}",
@@ -446,7 +446,7 @@ async fn a_start_the_engine_refuses_is_job_failed_with_a_fixed_reason_and_the_en
 
 #[tokio::test]
 async fn an_image_the_registry_does_not_serve_is_refused_with_image_unpulled_whether_or_not_the_engine_holds_it() {
-    let up = Up::with(best_peer_runtime::Fake::new(
+    let up = Up::with(windlet_node_runtime::Fake::new(
         vec![DEVICE.into()],
         vec![ImageRef("app:gate".into())],
     ))
@@ -459,7 +459,7 @@ async fn an_image_the_registry_does_not_serve_is_refused_with_image_unpulled_whe
         .tell(2, placed("order-missing", NODE, DEVICE, "app:nothing", &[]))
         .await;
     let missing = up.until_told("order-missing", "JobFailed").await;
-    assert_eq!(held["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(held["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     let told = |f: &Value| {
         let mut data = f["data"].clone();
         for own in ["image", "job", "order"] {
@@ -484,7 +484,7 @@ async fn an_image_the_registry_does_not_serve_is_refused_with_image_unpulled_whe
 #[tokio::test]
 async fn an_image_the_engine_holds_at_the_registrys_digest_runs_by_it_with_no_pull_and_is_not_removed_after() {
     let cuda = ImageRef("nvidia/cuda:12.8.0-base-ubuntu24.04".into());
-    let engine = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]);
+    let engine = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]);
     engine.registry_has(cuda.clone());
     engine.set_image_room(Some(0));
     let up = Up::with(engine).await;
@@ -514,7 +514,7 @@ async fn an_image_the_engine_holds_at_the_registrys_digest_runs_by_it_with_no_pu
 #[tokio::test]
 async fn an_order_naming_a_tag_the_owner_holds_at_an_older_image_leaves_that_tag_on_the_owners_image() {
     let tag = ImageRef("pytorch/pytorch:latest".into());
-    let engine = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![tag.clone()]).with_open_registry();
+    let engine = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![tag.clone()]).with_open_registry();
     let owners = engine.image_id(&tag);
     engine.moves_on_pull(tag.clone());
     let up = Up::with(engine).await;
@@ -563,7 +563,7 @@ async fn the_owner_pulling_the_orders_tag_while_it_runs_keeps_that_tag_once_the_
 #[tokio::test]
 async fn an_image_only_the_host_holds_is_refused_as_a_name_that_does_not_exist_is_and_nothing_is_pulled() {
     let own = ImageRef("owners/own-build:1".into());
-    let engine = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![own.clone()]);
+    let engine = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![own.clone()]);
     engine.registry_has(ImageRef("ghcr.io/example/train:1".into()));
     let up = Up::with(engine).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &own.0, &[])).await;
@@ -572,7 +572,7 @@ async fn an_image_only_the_host_holds_is_refused_as_a_name_that_does_not_exist_i
         .tell(2, placed("order-2", NODE, DEVICE, "owners/no-such:1", &[]))
         .await;
     let nowhere = up.until_told("order-2", "JobFailed").await;
-    assert_eq!(held["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(held["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert_eq!(held["data"]["reason"], nowhere["data"]["reason"]);
     assert_eq!(
         up.types_of("order-1"),
@@ -609,7 +609,7 @@ async fn an_image_the_node_pulled_is_removed_once_its_run_ends() {
 #[tokio::test]
 async fn an_image_the_node_downloaded_is_shared_by_its_next_order_and_removed_once_the_last_using_it_ends() {
     let up =
-        Up::with(best_peer_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry())
+        Up::with(windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry())
             .await;
     let image = ImageRef("ghcr.io/example/train:1".into());
     up.fake.tell(1, placed_with_floor("order-1", DEVICE, 256 << 20)).await;
@@ -643,7 +643,7 @@ async fn out_of_memory_and_a_failed_container_are_job_failed_with_a_reason() {
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_JOB_MEMORY", "512M")],
+        &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "512M")],
         quick(),
     )
     .await;
@@ -668,7 +668,7 @@ async fn out_of_memory_and_a_failed_container_are_job_failed_with_a_reason() {
         .fail(&container, "the container was killed on /var/lib/docker")
         .unwrap();
     let failed = up.until_told("order-2", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::CONTAINER_FAILED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::CONTAINER_FAILED);
     up.stop().await;
 }
 
@@ -739,7 +739,7 @@ async fn stopping_the_node_stops_what_it_runs_and_tells_job_failed() {
         .rfind(|f| f["correlationid"] == "order-1")
         .unwrap();
     assert_eq!(last["type"], "JobFailed");
-    assert_eq!(last["data"]["reason"], best_peer_member::node::NODE_STOPPED);
+    assert_eq!(last["data"]["reason"], windlet_node_member::node::NODE_STOPPED);
 }
 
 #[tokio::test]
@@ -771,7 +771,7 @@ async fn a_placement_whose_image_is_no_reference_is_job_failed_before_the_engine
         let failed = up.until_told(&order, "JobFailed").await;
         assert_eq!(
             failed["data"]["reason"],
-            best_peer_member::node::IMAGE_UNREADABLE,
+            windlet_node_member::node::IMAGE_UNREADABLE,
             "{image:?}"
         );
         assert_eq!(up.types_of(&order), ["JobFailed"]);
@@ -786,7 +786,7 @@ async fn the_job_memory_setting_reaches_the_box_and_job_started() {
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_JOB_MEMORY", "768M")],
+        &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "768M")],
         quick(),
     )
     .await;
@@ -807,14 +807,14 @@ async fn the_job_memory_setting_reaches_the_box_and_job_started() {
     up.stop().await;
 }
 
-fn three_engines() -> best_peer_runtime::Fake {
-    best_peer_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into(), "GPU-test-2".into()], vec![])
+fn three_engines() -> windlet_node_runtime::Fake {
+    windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into(), "GPU-test-2".into()], vec![])
         .with_open_registry()
 }
 
-fn three_cards() -> best_peer_gpu::Fake {
+fn three_cards() -> windlet_node_gpu::Fake {
     ["GPU-test-1", "GPU-test-2"].iter().fold(card(), |card, id| {
-        card.with_device(best_peer_gpu::Fake::cuda_card(
+        card.with_device(windlet_node_gpu::Fake::cuda_card(
             id,
             "NVIDIA GeForce RTX 5090",
             32,
@@ -831,7 +831,7 @@ async fn each_container_is_capped_at_its_orders_host_memory_floor_and_a_placemen
         three_cards(),
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_JOB_MEMORY", "1G")],
+        &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G")],
         quick(),
     )
     .await;
@@ -874,7 +874,7 @@ async fn each_container_is_capped_at_its_orders_host_memory_floor_and_a_placemen
     let failed = up.until_told("order-5", "JobFailed").await;
     assert_eq!(
         failed["data"]["reason"],
-        best_peer_member::node::HOST_MEMORY_SHORT,
+        windlet_node_member::node::HOST_MEMORY_SHORT,
         "a floor past all the node's jobs share is never free here"
     );
     up.stop().await;
@@ -887,7 +887,7 @@ async fn a_placement_naming_no_host_memory_floor_gets_the_fallback_or_the_pool_w
         three_cards(),
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_JOB_MEMORY", "768M")],
+        &[("WINDLET_NODE_MEMBER_JOB_MEMORY", "768M")],
         quick(),
     )
     .await;
@@ -914,7 +914,7 @@ async fn the_cores_setting_reaches_the_box_and_by_default_it_is_half_the_hosts()
     assert_eq!(spec.confinement.cpus, Confinement::default().cpus);
     up.stop().await;
     let engine = Arc::new(engine());
-    let up = Up::built(engine.clone(), engine, &[("BEST_PEER_MEMBER_CPUS", "1")], quick()).await;
+    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_CPUS", "1")], quick()).await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
@@ -931,13 +931,13 @@ async fn a_pull_is_refused_with_job_failed_when_the_engines_disk_is_under_the_fl
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
     up.engine.set_image_room(None);
     up.fake
         .tell(2, placed("order-2", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     let failed = up.until_told("order-2", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
     assert!(up.engine.pulled().is_empty());
     up.engine.set_image_room(Some(50 << 30));
     up.fake
@@ -954,7 +954,7 @@ async fn the_disk_floor_is_the_owners_to_set() {
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_DISK_FLOOR", "1G")],
+        &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "1G")],
         quick(),
     )
     .await;
@@ -968,7 +968,7 @@ async fn the_disk_floor_is_the_owners_to_set() {
     let up = Up::built(
         unknown.clone(),
         unknown,
-        &[("BEST_PEER_MEMBER_DISK_FLOOR", "0")],
+        &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "0")],
         quick(),
     )
     .await;
@@ -999,8 +999,8 @@ async fn the_pids_and_open_files_settings_reach_the_box() {
         engine.clone(),
         engine,
         &[
-            ("BEST_PEER_MEMBER_JOB_PIDS", "128"),
-            ("BEST_PEER_MEMBER_JOB_FILES", "1024"),
+            ("WINDLET_NODE_MEMBER_JOB_PIDS", "128"),
+            ("WINDLET_NODE_MEMBER_JOB_FILES", "1024"),
         ],
         quick(),
     )
@@ -1021,7 +1021,7 @@ async fn an_image_that_would_download_past_its_bound_is_job_failed_what_was_kept
     up.engine.sized(large.clone(), (25 << 30) + 1);
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_LARGE);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
     assert!(!up.types_of("order-1").contains(&"ImagePulled".to_string()));
     assert_eq!(up.engine.removed(), vec![pinned(&up.engine, &large.0).await]);
     up.engine.sized(ImageRef("ghcr.io/example/train:1".into()), 25 << 30);
@@ -1040,7 +1040,7 @@ async fn an_image_that_takes_past_its_bound_on_the_engines_disk_is_job_failed_an
     up.engine.unpacks(large.clone(), (25 << 30) + 1);
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_LARGE);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
     assert!(!up.types_of("order-1").contains(&"ImagePulled".to_string()));
     assert!(!up.engine.holds(&pinned(&up.engine, &large.0).await).await.unwrap());
     assert!(up.engine.removed().contains(&pinned(&up.engine, &large.0).await));
@@ -1053,10 +1053,10 @@ async fn an_image_that_unpacks_past_its_bound_where_the_room_cannot_be_read_is_j
     engine.set_image_room(None);
     let large = ImageRef("ghcr.io/example/large:1".into());
     engine.unpacks(large.clone(), 30 << 30);
-    let up = Up::built(engine.clone(), engine, &[("BEST_PEER_MEMBER_DISK_FLOOR", "0")], quick()).await;
+    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "0")], quick()).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_LARGE);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
     assert!(!up.engine.holds(&large).await.unwrap());
     up.stop().await;
 }
@@ -1069,7 +1069,7 @@ async fn a_pull_that_brings_the_engines_disk_under_the_floor_is_job_failed_no_ro
     up.engine.unpacks(large.clone(), 20 << 30);
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
     assert_eq!(
         up.engine.pulled(),
         vec![pinned(&up.engine, &large.0).await],
@@ -1095,7 +1095,7 @@ async fn what_a_pull_given_up_left_under_the_floor_is_let_go_of_so_the_next_imag
     let up = Up::built(engine, wrapped.clone(), &[], quick()).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
     assert_eq!(wrapped.image_room().await, Some(40 << 30), "under the floor of 50 GiB");
     up.fake
         .tell(2, placed("order-2", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
@@ -1121,7 +1121,7 @@ async fn under_the_floor_the_engine_is_asked_first_and_the_refusal_says_what_it_
             .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
             .await;
         let failed = up.until_told("order-1", "JobFailed").await;
-        assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+        assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
         assert_eq!(*wrapped.asked_to_let_go.lock().unwrap(), 1);
         assert!(engine.pulled().is_empty());
         up.stop().await;
@@ -1143,7 +1143,7 @@ async fn a_pull_given_up_says_how_much_less_the_engines_disk_has_free_and_nothin
         let up = Up::built(engine, wrapped, &[], quick()).await;
         up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
         let failed = up.until_told("order-1", "JobFailed").await;
-        assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+        assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
         up.stop().await;
         let log = captured.text();
         assert_eq!(log.contains("less free than before the pull given up"), said, "{left}");
@@ -1163,14 +1163,14 @@ async fn a_pull_whose_room_cannot_be_read_at_its_start_is_job_failed_no_room() {
     up.engine.set_image_room(None);
     gate.add_permits(1);
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::NO_ROOM);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::NO_ROOM);
     up.stop().await;
 }
 
 #[tokio::test]
 async fn an_image_the_owner_holds_that_unpacks_past_the_image_bound_still_runs() {
     let cuda = ImageRef("nvidia/cuda:12.8.0-base-ubuntu24.04".into());
-    let held = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]).with_open_registry();
+    let held = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]).with_open_registry();
     held.unpacks(cuda.clone(), 30 << 30);
     let up = Up::with(held).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &cuda.0, &[])).await;
@@ -1188,7 +1188,7 @@ async fn the_image_bound_is_the_owners_to_set_and_counts_only_what_is_downloaded
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_IMAGE_BOUND", "0")],
+        &[("WINDLET_NODE_MEMBER_IMAGE_BOUND", "0")],
         quick(),
     )
     .await;
@@ -1196,7 +1196,7 @@ async fn the_image_bound_is_the_owners_to_set_and_counts_only_what_is_downloaded
     up.until_told("order-1", "JobStarted").await;
     up.stop().await;
     let cuda = ImageRef("nvidia/cuda:12.8.0-base-ubuntu24.04".into());
-    let held = best_peer_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]).with_open_registry();
+    let held = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]).with_open_registry();
     held.sized(cuda.clone(), 30 << 30);
     let up = Up::with(held).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &cuda.0, &[])).await;
@@ -1212,7 +1212,7 @@ async fn a_pull_that_makes_no_progress_within_its_bound_is_job_failed_its_image_
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_PULL_BOUND", "1s")],
+        &[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")],
         quick(),
     )
     .await;
@@ -1222,7 +1222,7 @@ async fn a_pull_that_makes_no_progress_within_its_bound_is_job_failed_its_image_
     let began = tokio::time::Instant::now();
     let failed = up.until_told("order-1", "JobFailed").await;
     assert!(began.elapsed() < WITHIN_THE_BOUND, "failed after {:?}", began.elapsed());
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::PULL_STALLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::PULL_STALLED);
     assert!(!up.types_of("order-1").contains(&"ImagePulled".to_string()));
     assert_eq!(
         up.engine.removed(),
@@ -1241,7 +1241,7 @@ async fn a_pull_slower_than_its_bound_in_all_but_moving_all_along_runs_its_order
     let engine = Arc::new(engine());
     let wrapped = Arc::new(Wrapped::over(engine.clone()));
     *wrapped.trickle.lock().unwrap() = Some((Duration::from_millis(400), 6));
-    let up = Up::built(engine, wrapped, &[("BEST_PEER_MEMBER_PULL_BOUND", "1s")], quick()).await;
+    let up = Up::built(engine, wrapped, &[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")], quick()).await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
@@ -1259,8 +1259,8 @@ async fn a_pull_still_moving_at_the_longest_pull_the_node_allows_is_job_failed()
         engine,
         wrapped,
         &[
-            ("BEST_PEER_MEMBER_PULL_BOUND", "1s"),
-            ("BEST_PEER_MEMBER_PULL_LONGEST", "2s"),
+            ("WINDLET_NODE_MEMBER_PULL_BOUND", "1s"),
+            ("WINDLET_NODE_MEMBER_PULL_LONGEST", "2s"),
         ],
         quick(),
     )
@@ -1269,7 +1269,7 @@ async fn a_pull_still_moving_at_the_longest_pull_the_node_allows_is_job_failed()
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::PULL_LATE);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::PULL_LATE);
     assert!(!up.types_of("order-1").contains(&"ImagePulled".to_string()));
     up.stop().await;
 }
@@ -1293,14 +1293,14 @@ async fn stopping_the_node_while_an_image_is_pulled_tells_job_failed_and_starts_
         .collect();
     let last = told.last().unwrap();
     assert_eq!(last["type"], "JobFailed");
-    assert_eq!(last["data"]["reason"], best_peer_member::node::NODE_STOPPED);
+    assert_eq!(last["data"]["reason"], windlet_node_member::node::NODE_STOPPED);
     assert!(!told.iter().any(|f| f["type"] == "JobStarted"));
     assert!(engine.running().await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_stream_silent_past_its_bound_is_opened_again_where_it_left_off() {
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         stream_idle: Duration::from_millis(300),
         ..quick()
     };
@@ -1331,7 +1331,7 @@ async fn a_registry_that_never_says_which_image_an_order_names_ends_it_job_faile
     let up = Up::built(
         engine,
         wrapped.clone(),
-        &[("BEST_PEER_MEMBER_PULL_BOUND", "1s")],
+        &[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")],
         quick(),
     )
     .await;
@@ -1341,7 +1341,7 @@ async fn a_registry_that_never_says_which_image_an_order_names_ends_it_job_faile
     let began = tokio::time::Instant::now();
     let failed = up.until_told("order-1", "JobFailed").await;
     assert!(began.elapsed() < WITHIN_THE_BOUND, "failed after {:?}", began.elapsed());
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert!(!up.types_of("order-1").contains(&"ImagePulling".to_string()));
     assert!(up.engine.pulled().is_empty());
     assert!(up.engine_running_now().is_empty());
@@ -1383,7 +1383,7 @@ async fn an_exit_lost_among_missed_events_is_job_failed_once_the_container_is_go
     up.engine.exit(&container, 0, "").unwrap();
     for _ in 0..300 {
         up.engine
-            .start(best_peer_runtime::Spec {
+            .start(windlet_node_runtime::Spec {
                 image: pinned(&up.engine, "ghcr.io/example/train:1").await,
                 args: vec![],
                 env: vec![],
@@ -1472,7 +1472,7 @@ async fn a_key_refused_while_an_order_runs_stops_its_container_tells_nothing_and
     let engine = Arc::new(engine());
     let fake = FakePlatform::start().await;
     let node = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]),
         Arc::new(card()),
         engine.clone(),
         quick(),
@@ -1487,7 +1487,7 @@ async fn a_key_refused_while_an_order_runs_stops_its_container_tells_nothing_and
     let ended = tokio::time::timeout(Duration::from_secs(10), running).await;
     assert_eq!(
         ended.ok().and_then(Result::ok),
-        Some(best_peer_member::Ended::KeyRefused)
+        Some(windlet_node_member::Ended::KeyRefused)
     );
     assert!(engine.running().await.unwrap().is_empty(), "its container is stopped");
     assert!(!fake.fact_types().contains(&"JobFailed".to_string()), "nothing is sent");
@@ -1532,13 +1532,13 @@ async fn what_a_run_writes_reaches_the_platform_in_order_and_ends_with_its_last_
     up.until_told("order-1", "JobStarted").await;
     let container = up.container().await;
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "epoch 1\n")
+        .write(&container, windlet_node_runtime::Output::Out, "epoch 1\n")
         .unwrap();
     up.engine
-        .write(&container, best_peer_runtime::Output::Err, "a warning\n")
+        .write(&container, windlet_node_runtime::Output::Err, "a warning\n")
         .unwrap();
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "50%")
+        .write(&container, windlet_node_runtime::Output::Out, "50%")
         .unwrap();
     assert!(eventually(|| sent_logs(&up.fake, "order-1").len() >= 3).await);
     up.engine.exit(&container, 0, "").unwrap();
@@ -1600,7 +1600,7 @@ async fn output_the_platform_could_not_take_goes_again_with_the_same_numbers() {
     up.until_told("order-1", "JobStarted").await;
     let container = up.container().await;
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "epoch 1\n")
+        .write(&container, windlet_node_runtime::Output::Out, "epoch 1\n")
         .unwrap();
     assert!(eventually(|| up.fake.received("ReportLogs").len() >= 2).await);
     let reports = up.fake.received("ReportLogs");
@@ -1620,7 +1620,7 @@ async fn a_slow_down_is_honoured_and_an_order_the_platform_refuses_is_dropped_al
         .await;
     let first = up.container().await;
     up.engine
-        .write(&first, best_peer_runtime::Output::Out, "one\n")
+        .write(&first, windlet_node_runtime::Output::Out, "one\n")
         .unwrap();
     assert!(eventually(|| up.fake.received("ReportLogs").len() == 1).await);
     let throttled = std::time::Instant::now();
@@ -1632,7 +1632,7 @@ async fn a_slow_down_is_honoured_and_an_order_the_platform_refuses_is_dropped_al
     up.until_told("order-2", "JobStarted").await;
     let second = up.container().await;
     up.engine
-        .write(&second, best_peer_runtime::Output::Out, "two\n")
+        .write(&second, windlet_node_runtime::Output::Out, "two\n")
         .unwrap();
     assert!(eventually(|| reports_with(&up.fake, "order-2").last() == Some(&vec!["order-2".to_string()])).await);
     assert!(throttled.elapsed() >= Duration::from_millis(4800));
@@ -1657,7 +1657,7 @@ async fn stopping_the_node_sends_the_last_output_of_what_it_ran() {
     up.until_told("order-1", "JobStarted").await;
     let container = up.container().await;
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "almost done")
+        .write(&container, windlet_node_runtime::Output::Out, "almost done")
         .unwrap();
     let fake = up.fake.clone();
     up.stop().await;
@@ -1676,11 +1676,11 @@ async fn an_order_the_platform_refused_sends_no_more_of_its_output() {
     up.until_told("order-1", "JobStarted").await;
     let container = up.container().await;
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "first\n")
+        .write(&container, windlet_node_runtime::Output::Out, "first\n")
         .unwrap();
     assert!(eventually(|| reports_with(&up.fake, "order-1").len() == 1).await);
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "second\n")
+        .write(&container, windlet_node_runtime::Output::Out, "second\n")
         .unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(reports_with(&up.fake, "order-1").len(), 1);
@@ -1699,14 +1699,14 @@ async fn output_that_could_not_be_followed_to_its_end_is_sent_with_no_last_piece
     let container = up.container().await;
     let follower = wrapped.follower.lock().unwrap().clone().unwrap();
     follower
-        .send(Ok(best_peer_runtime::Written {
-            output: best_peer_runtime::Output::Out,
+        .send(Ok(windlet_node_runtime::Written {
+            output: windlet_node_runtime::Output::Out,
             bytes: b"before the cut".to_vec(),
         }))
         .await
         .unwrap();
     follower
-        .send(Err(best_peer_runtime::RuntimeError::Engine("the feed was cut".into())))
+        .send(Err(windlet_node_runtime::RuntimeError::Engine("the feed was cut".into())))
         .await
         .unwrap();
     assert!(
@@ -1725,14 +1725,14 @@ async fn output_that_could_not_be_followed_to_its_end_is_sent_with_no_last_piece
 #[tokio::test]
 async fn a_node_whose_owner_bounds_the_output_at_zero_sends_none_of_it() {
     let engine = Arc::new(engine());
-    let up = Up::built(engine.clone(), engine, &[("BEST_PEER_MEMBER_LOG_BOUND", "0")], quick()).await;
+    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_LOG_BOUND", "0")], quick()).await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     up.until_told("order-1", "JobStarted").await;
     let container = up.container().await;
     up.engine
-        .write(&container, best_peer_runtime::Output::Out, "secret run\n")
+        .write(&container, windlet_node_runtime::Output::Out, "secret run\n")
         .unwrap();
     up.engine.exit(&container, 0, "").unwrap();
     up.until_told("order-1", "JobFinished").await;
@@ -1745,7 +1745,7 @@ async fn a_node_whose_owner_bounds_the_output_at_zero_sends_none_of_it() {
 async fn a_32_gb_host_on_the_default_job_memory_takes_a_small_order() {
     let fake = FakePlatform::start().await;
     let mut given = settings(&fake.url, &[]);
-    given.job_memory_bytes = best_peer_member::settings::job_memory_for(Some(30_600 << 20));
+    given.job_memory_bytes = windlet_node_member::settings::job_memory_for(Some(30_600 << 20));
     let engine = Arc::new(engine());
     let node = Node::new(given, Arc::new(card()), engine.clone(), quick())
         .await
@@ -1774,19 +1774,19 @@ async fn a_32_gb_host_on_the_default_job_memory_takes_a_small_order() {
 async fn an_image_whose_registry_is_local_or_off_the_default_list_is_job_failed_and_nothing_is_pulled() {
     let up = Up::new().await;
     for (n, (image, reason)) in [
-        ("localhost:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("localhost/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("[::1]:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("[::ffff:7f00:1]:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("127.0.0.1:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("10.0.0.1/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("172.16.0.1:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("192.168.1.10/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("169.254.169.254/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("[fd00::1]:5000/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("[fe80::1]/x", best_peer_member::node::REGISTRY_LOCAL),
-        ("quay.io/example/train:1", best_peer_member::node::REGISTRY_UNLISTED),
-        ("registry.example:5000/x", best_peer_member::node::REGISTRY_UNLISTED),
+        ("localhost:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("localhost/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("[::1]:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("[::ffff:7f00:1]:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("127.0.0.1:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("10.0.0.1/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("172.16.0.1:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("192.168.1.10/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("169.254.169.254/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("[fd00::1]:5000/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("[fe80::1]/x", windlet_node_member::node::REGISTRY_LOCAL),
+        ("quay.io/example/train:1", windlet_node_member::node::REGISTRY_UNLISTED),
+        ("registry.example:5000/x", windlet_node_member::node::REGISTRY_UNLISTED),
     ]
     .iter()
     .enumerate()
@@ -1816,7 +1816,7 @@ async fn a_wider_list_allows_quay_io() {
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_REGISTRIES", "docker.io,ghcr.io,nvcr.io,quay.io")],
+        &[("WINDLET_NODE_MEMBER_REGISTRIES", "docker.io,ghcr.io,nvcr.io,quay.io")],
         quick(),
     )
     .await;
@@ -1830,12 +1830,12 @@ async fn a_wider_list_allows_quay_io() {
 #[tokio::test]
 async fn a_lone_star_allows_any_registry_and_still_refuses_a_local_one() {
     let engine = Arc::new(engine());
-    let up = Up::built(engine.clone(), engine, &[("BEST_PEER_MEMBER_REGISTRIES", "*")], quick()).await;
+    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_REGISTRIES", "*")], quick()).await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "localhost:5000/x", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::REGISTRY_LOCAL);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::REGISTRY_LOCAL);
     assert!(up.engine.pulled().is_empty());
     up.fake
         .tell(2, placed("order-2", NODE, DEVICE, "registry.example/x", &[]))
@@ -1850,7 +1850,7 @@ async fn the_registries_setting_narrows_what_the_node_runs() {
     let up = Up::built(
         engine.clone(),
         engine,
-        &[("BEST_PEER_MEMBER_REGISTRIES", "ghcr.io")],
+        &[("WINDLET_NODE_MEMBER_REGISTRIES", "ghcr.io")],
         quick(),
     )
     .await;
@@ -1862,7 +1862,7 @@ async fn the_registries_setting_narrows_what_the_node_runs() {
         let failed = up.until_told(&order, "JobFailed").await;
         assert_eq!(
             failed["data"]["reason"],
-            best_peer_member::node::REGISTRY_UNLISTED,
+            windlet_node_member::node::REGISTRY_UNLISTED,
             "{image}"
         );
     }
@@ -1876,8 +1876,8 @@ async fn the_registries_setting_narrows_what_the_node_runs() {
 
 #[tokio::test]
 async fn an_allowed_registry_that_resolves_to_a_local_address_or_not_at_all_is_job_failed_before_anything_is_pulled() {
-    let tuning = best_peer_member::Tuning {
-        resolve: best_peer_member::image::Resolve::new(|host| {
+    let tuning = windlet_node_member::Tuning {
+        resolve: windlet_node_member::image::Resolve::new(|host| {
             Box::pin(async move {
                 match host.as_str() {
                     "ghcr.io" => Ok(vec!["203.0.113.10".parse().unwrap(), "10.0.0.5".parse().unwrap()]),
@@ -1894,13 +1894,13 @@ async fn an_allowed_registry_that_resolves_to_a_local_address_or_not_at_all_is_j
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::REGISTRY_LOCAL);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::REGISTRY_LOCAL);
     assert_eq!(up.types_of("order-1"), ["JobFailed"]);
     up.fake
         .tell(2, placed("order-2", NODE, DEVICE, "nvcr.io/nvidia/cuda:12", &[]))
         .await;
     let failed = up.until_told("order-2", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert!(up.engine.pulled().is_empty());
     up.fake
         .tell(

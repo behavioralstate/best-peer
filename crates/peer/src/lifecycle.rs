@@ -11,11 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use best_peer_door::auth::{holder_of_hash, Credential};
-use best_peer_door::{BestError, Emitter, Envelope, EventLog};
-use best_peer_engine::{Engine, EngineError, Kind, Message, Options, Source};
-use best_peer_gpu::{Compute, DeviceId, Gpu, Host};
-use best_peer_runtime::{
+use windlet_node_door::auth::{holder_of_hash, Credential};
+use windlet_node_door::{BestError, Emitter, Envelope, EventLog};
+use windlet_node_engine::{Engine, EngineError, Kind, Message, Options, Source};
+use windlet_node_gpu::{Compute, DeviceId, Gpu, Host};
+use windlet_node_runtime::{
     Confinement, ContainerId, Event as RuntimeEvent, Isolation, Mount, Runtime, RuntimeError, Spec,
 };
 use serde::Deserialize;
@@ -30,7 +30,7 @@ use crate::images;
 use crate::state::{JobPhase, Owner, Phase, Reservation, State};
 
 /// The operator's say over the engines: their images (a pinned tag, a mirror; none means the engine's default), a
-/// store of models (`BEST_PEER_MODEL_STORE`) beside the registry: a model found in it is served from it, seen
+/// store of models (`WINDLET_NODE_MODEL_STORE`) beside the registry: a model found in it is served from it, seen
 /// read-only, and nothing is pulled; one not found is pulled as before. And when a deploy or a job pulls its image.
 #[derive(Clone, Debug, Default)]
 pub struct Images {
@@ -61,11 +61,11 @@ impl Images {
 /// How the containers are confined, as the operator set it. A job of a credential with a share runs code from a
 /// tenant, so it gets the closed box: no network, no capabilities and a read-only filesystem, a private tmpfs for
 /// `/tmp` and every volume its image declares, no core dump, the driver's compute and utility capabilities alone,
-/// under ceilings on host memory and tasks the operator sets (`BEST_PEER_JOB_MEMORY`, `BEST_PEER_JOB_PIDS`) and on
+/// under ceilings on host memory and tasks the operator sets (`WINDLET_NODE_JOB_MEMORY`, `WINDLET_NODE_JOB_PIDS`) and on
 /// half the host's cores and 65536 open files. Any other job, the owner's or one whose credential was approved with
 /// `--open-jobs`, keeps the network, a writable filesystem, the host's memory and cores, under the same capability
 /// and privilege rules and the same task ceiling. An engine is confined as
-/// an open job is, with its own ceilings (`BEST_PEER_ENGINE_MEMORY`, `BEST_PEER_ENGINE_PIDS`).
+/// an open job is, with its own ceilings (`WINDLET_NODE_ENGINE_MEMORY`, `WINDLET_NODE_ENGINE_PIDS`).
 #[derive(Clone, Debug)]
 pub struct Confine {
     pub job: Confinement,
@@ -1415,14 +1415,14 @@ impl Peer {
         if !self.runtime.pulls_images() {
             return Err(BestError::bad_request(
                 "NO_CONTAINER_ENGINE",
-                "no container engine on this host: an image is pulled where Docker runs it (BEST_PEER_RUNTIME=docker); this peer deploys to an engine already installed, which pulls its own models",
+                "no container engine on this host: an image is pulled where Docker runs it (WINDLET_NODE_RUNTIME=docker); this peer deploys to an engine already installed, which pulls its own models",
             ));
         }
         Ok(())
     }
 
     pub async fn pull_image(self: Arc<Self>, cmd: Envelope, em: Emitter) {
-        let image = best_peer_runtime::ImageRef(cmd.data["image"].as_str().unwrap_or_default().to_string());
+        let image = windlet_node_runtime::ImageRef(cmd.data["image"].as_str().unwrap_or_default().to_string());
         match self.pull(&em, &image).await {
             Ok(()) => {
                 self.tell(&em, "ImagePulled", json!({ "image": image.0, "held": false }));
@@ -1591,7 +1591,7 @@ impl Peer {
             }
         }
         let base = self.engine_base(port);
-        let loading: best_peer_engine::Progress = {
+        let loading: windlet_node_engine::Progress = {
             let (me, em, id, model, pace) = (
                 self.clone(),
                 em.clone(),
@@ -1657,7 +1657,7 @@ impl Peer {
     /// `missing`, since a tag may have moved; one pinned by digest, or any under `missing`, is not pulled when the
     /// engine holds it, so a host with no way to a registry runs what it holds, told at 100 at once. Says whether it
     /// was held.
-    async fn ensure(self: &Arc<Self>, em: &Emitter, image: &best_peer_runtime::ImageRef) -> Result<bool, RuntimeError> {
+    async fn ensure(self: &Arc<Self>, em: &Emitter, image: &windlet_node_runtime::ImageRef) -> Result<bool, RuntimeError> {
         let pinned = image.0.contains('@');
         if (pinned || self.images.pull == Pull::Missing) && self.runtime.holds(image).await? {
             self.pulling(em, image)(Some(100));
@@ -1670,9 +1670,9 @@ impl Peer {
     /// not the engine said so. What pull-image does, so that is how a held image is refreshed. While the pull runs
     /// the share told is 99 at most: the engine learns of more to fetch as it goes, so a share it reports as whole
     /// is not the end, and 100 is told only once the pull has ended, before ImagePulled.
-    async fn pull(self: &Arc<Self>, em: &Emitter, image: &best_peer_runtime::ImageRef) -> Result<(), RuntimeError> {
+    async fn pull(self: &Arc<Self>, em: &Emitter, image: &windlet_node_runtime::ImageRef) -> Result<(), RuntimeError> {
         let told = self.pulling(em, image);
-        let running: best_peer_runtime::Progress = {
+        let running: windlet_node_runtime::Progress = {
             let told = told.clone();
             Arc::new(move |pct| told(pct.map(|p| p.min(99))))
         };
@@ -1682,7 +1682,7 @@ impl Peer {
     }
 
     /// The progress sink of a pull: ImagePulling facts under the command's correlation, at the pace a consumer reads.
-    fn pulling(self: &Arc<Self>, em: &Emitter, image: &best_peer_runtime::ImageRef) -> best_peer_runtime::Progress {
+    fn pulling(self: &Arc<Self>, em: &Emitter, image: &windlet_node_runtime::ImageRef) -> windlet_node_runtime::Progress {
         let (me, em, image, pace) = (self.clone(), em.clone(), image.0.clone(), Pace::default());
         Arc::new(move |pct| {
             if pace.due(pct) {
@@ -1819,7 +1819,7 @@ impl Peer {
         if !self.runtime.runs_jobs() {
             return Err(BestError::bad_request(
                 "NO_CONTAINER_ENGINE",
-                "no container engine on this host: a job needs Docker (BEST_PEER_RUNTIME=docker); this peer deploys to an engine already installed, and serves no job",
+                "no container engine on this host: a job needs Docker (WINDLET_NODE_RUNTIME=docker); this peer deploys to an engine already installed, and serves no job",
             ));
         }
         let data: RunJobData = parse(&cmd.data)?;
@@ -2302,7 +2302,7 @@ impl Peer {
     ) {
         let em = em.clone();
         let id = reservation.id.clone();
-        let image = best_peer_runtime::ImageRef(image_name.to_string());
+        let image = windlet_node_runtime::ImageRef(image_name.to_string());
         let fail = |reason: String, fix: &str| {
             self.tell(
                 &em,
@@ -2644,7 +2644,7 @@ impl Peer {
                         self.tell(
                             &em,
                             "DeploymentFailed",
-                            json!({ "deployment": dep.id, "model": dep.model, "exit_code": code, "reason": format!("the engine's container exited with code {code} before the model was ready{said}"), "fix": "read its last words: an image that does not start on this host is the operator's to change (BEST_PEER_OLLAMA_IMAGE, BEST_PEER_VLLM_IMAGE, or the driver); a model the engine cannot load is yours to change, then deploy again" }),
+                            json!({ "deployment": dep.id, "model": dep.model, "exit_code": code, "reason": format!("the engine's container exited with code {code} before the model was ready{said}"), "fix": "read its last words: an image that does not start on this host is the operator's to change (WINDLET_NODE_OLLAMA_IMAGE, WINDLET_NODE_VLLM_IMAGE, or the driver); a model the engine cannot load is yours to change, then deploy again" }),
                         );
                     } else {
                         self.tell(
@@ -3071,7 +3071,7 @@ pub(crate) fn require(who: &Credential, scope: &str) -> Result<(), BestError> {
     Err(BestError::bad_request(
         "FORBIDDEN",
         format!(
-            "this credential may not {scope}: it was approved for {}; ask whoever controls the machine to approve a credential that may (best-peer approve <code> --may {scope})",
+            "this credential may not {scope}: it was approved for {}; ask whoever controls the machine to approve a credential that may (windlet-node approve <code> --may {scope})",
             who.grant.said()
         ),
     )
@@ -3199,7 +3199,7 @@ pub(crate) fn within_isolation(
 pub(crate) fn isolation_refused(asked: Isolation, offered: &[Isolation], who_offers: &str) -> BestError {
     let fix = match asked {
         Isolation::Process | Isolation::Container => {
-            "the owner runs the peer over a container engine (BEST_PEER_RUNTIME=docker), not an engine installed on the host"
+            "the owner runs the peer over a container engine (WINDLET_NODE_RUNTIME=docker), not an engine installed on the host"
         }
         Isolation::UserNamespace => {
             "the owner runs the container engine rootless, or with its users remapped (userns-remap), or the workload goes where get-hardware-state says user-namespace"
@@ -3251,7 +3251,7 @@ pub(crate) fn place(
     mine: Option<&str>,
 ) -> Result<(DeviceId, Compute), BestError> {
     let ids: Vec<String> = host.devices.iter().map(|d| d.id.0.clone()).collect();
-    let candidates: Vec<&best_peer_gpu::Device> = match pinned {
+    let candidates: Vec<&windlet_node_gpu::Device> = match pinned {
         Some(p) => vec![host.devices.iter().find(|d| d.id.0 == p).ok_or_else(|| {
             BestError::bad_request(
                 "NO_SUCH_DEVICE",
@@ -3265,7 +3265,7 @@ pub(crate) fn place(
         None => host.devices.iter().collect(),
     };
     // The API each candidate offers among the wanted ones, the first wanted one winning.
-    let offering: Vec<(&best_peer_gpu::Device, Compute)> = candidates
+    let offering: Vec<(&windlet_node_gpu::Device, Compute)> = candidates
         .iter()
         .filter_map(|d| {
             apis.iter()
@@ -3288,7 +3288,7 @@ pub(crate) fn place(
         )
         .with_details(json!({ "wanted": wanted, "devices": offered })));
     }
-    let room = |d: &best_peer_gpu::Device| {
+    let room = |d: &windlet_node_gpu::Device| {
         d.memory
             .free_bytes
             .min(d.memory.total_bytes.saturating_sub(state.reserved_on(&d.id)))
@@ -3304,7 +3304,7 @@ pub(crate) fn place(
         return Ok((d.id.clone(), c.clone()));
     }
     // A busy device would hold it once its owner is done: what its owner holds of its memory is theirs for now.
-    let waits: Vec<&best_peer_gpu::Device> = offering
+    let waits: Vec<&windlet_node_gpu::Device> = offering
         .iter()
         .filter(|(d, _)| {
             !d.availability.is_free() && d.memory.total_bytes.saturating_sub(state.reserved_on(&d.id)) >= memory_bytes
@@ -3347,19 +3347,19 @@ pub(crate) fn place(
 }
 
 /// The host's CPU, as the device a job with no device runs on: the one that offers the CPU alone.
-fn host_cpu(host: &Host) -> Option<&best_peer_gpu::Device> {
+fn host_cpu(host: &Host) -> Option<&windlet_node_gpu::Device> {
     host.devices.iter().find(|d| d.compute == [Compute::Cpu])
 }
 
 /// The refusal of a workload that a busy device would hold: which, until when where the peer knows, and the owner's
 /// reason where they gave one. `waits` when a run-job with queue_seconds would wait for it.
-fn device_busy(busy: &[&best_peer_gpu::Device], what: &str, waits: bool) -> BestError {
+fn device_busy(busy: &[&windlet_node_gpu::Device], what: &str, waits: bool) -> BestError {
     let mut told = Vec::new();
     let mut details = Vec::new();
     for d in busy {
         let (until, reason) = match &d.availability {
-            best_peer_gpu::Availability::Busy { until, reason } => (until.clone(), reason.clone()),
-            best_peer_gpu::Availability::Free => (None, None),
+            windlet_node_gpu::Availability::Busy { until, reason } => (until.clone(), reason.clone()),
+            windlet_node_gpu::Availability::Free => (None, None),
         };
         let mut t = format!("{} ({})", d.id.0, d.name);
         if let Some(u) = &until {
@@ -3464,7 +3464,7 @@ fn fix_for_runtime(e: &RuntimeError) -> &'static str {
         RuntimeError::Unreachable(_) => "the container engine is not running on the host: start it",
         // The NVIDIA toolkit refuses an image built for a CUDA newer than the host's driver offers.
         RuntimeError::Engine(m) if m.contains("unsatisfied condition: cuda") => {
-            "the image needs a newer NVIDIA driver than this host has (get-hardware-state says the CUDA version it offers): ask whoever runs the peer to update the driver, or to name an engine built for that CUDA (BEST_PEER_VLLM_IMAGE, BEST_PEER_OLLAMA_IMAGE); a job may instead name an image built for that CUDA"
+            "the image needs a newer NVIDIA driver than this host has (get-hardware-state says the CUDA version it offers): ask whoever runs the peer to update the driver, or to name an engine built for that CUDA (WINDLET_NODE_VLLM_IMAGE, WINDLET_NODE_OLLAMA_IMAGE); a job may instead name an image built for that CUDA"
         }
         RuntimeError::Engine(_) => "read the container engine's logs on the host",
         RuntimeError::NoDisk(_) => {
@@ -3554,18 +3554,18 @@ mod tests {
 
     #[test]
     fn a_reason_names_a_jobs_disk_as_the_job_sees_it_and_never_where_it_is_on_the_host() {
-        let disk = std::path::Path::new("/home/u/.best-peer/disks/job-0123456789ab");
+        let disk = std::path::Path::new("/home/u/.windlet-node/disks/job-0123456789ab");
         let said = |why: &str| super::as_the_job_sees_it(why, disk);
         assert_eq!(
-            said("cannot write /home/u/.best-peer/disks/job-0123456789ab/in/scene/a.txt: Permission denied"),
+            said("cannot write /home/u/.windlet-node/disks/job-0123456789ab/in/scene/a.txt: Permission denied"),
             "cannot write /in/scene/a.txt: Permission denied"
         );
         assert_eq!(
-            said("cannot read /home/u/.best-peer/disks/job-0123456789ab/out: Permission denied"),
+            said("cannot read /home/u/.windlet-node/disks/job-0123456789ab/out: Permission denied"),
             "cannot read /out: Permission denied"
         );
         assert_eq!(
-            said("cannot read /home/u/.best-peer/disks/job-0123456789ab/peer/job.json"),
+            said("cannot read /home/u/.windlet-node/disks/job-0123456789ab/peer/job.json"),
             "cannot read the job's disk"
         );
         assert_eq!(said("the store answered 403"), "the store answered 403");
@@ -3621,7 +3621,7 @@ mod tests {
         let refused = RuntimeError::Engine("the container did not start: Docker responded with status code 500: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running prestart hook #0: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'\nnvidia-container-cli: requirement error: unsatisfied condition: cuda>=13.0, please update your driver to a newer version, or use an earlier cuda container: unknown".into());
         let fix = fix_for_runtime(&refused);
         assert!(
-            fix.contains("newer NVIDIA driver") && fix.contains("BEST_PEER_VLLM_IMAGE"),
+            fix.contains("newer NVIDIA driver") && fix.contains("WINDLET_NODE_VLLM_IMAGE"),
             "{fix}"
         );
         assert_eq!(
@@ -3687,15 +3687,15 @@ mod tests {
 
     #[test]
     fn a_card_with_room_wins_over_the_host_cpu_whatever_the_ram() {
-        let mut cpu = best_peer_gpu::Fake::cuda_card("cpu-0", "host", 120, "0");
+        let mut cpu = windlet_node_gpu::Fake::cuda_card("cpu-0", "host", 120, "0");
         cpu.compute = vec![Compute::Cpu];
         let host = Host {
             driver: None,
-            devices: vec![cpu, best_peer_gpu::Fake::cuda_card("GPU-a", "card", 24, "12.8")],
+            devices: vec![cpu, windlet_node_gpu::Fake::cuda_card("GPU-a", "card", 24, "12.8")],
             observed_at: std::time::SystemTime::now(),
         };
         let state = State::default();
-        let ollama = best_peer_engine::Kind::Ollama.runs_on();
+        let ollama = windlet_node_engine::Kind::Ollama.runs_on();
         let (id, api) = place(&host, &state, &ollama, 4 << 30, None, "ollama", None).unwrap();
         assert_eq!((id.0.as_str(), api), ("GPU-a", Compute::Cuda("0".into())));
         // Only when no card has the room does the CPU take it.

@@ -1,5 +1,5 @@
 //! [`Runtime`] over the Docker Engine API through bollard. Every container this adapter creates carries the label
-//! `best-peer`, so `running` and the event feed see the peer's containers and nothing else. A device is handed over
+//! `windlet-node`, so `running` and the event feed see the peer's containers and nothing else. A device is handed over
 //! by the NVIDIA container toolkit when its id is an NVML UUID: a whole card (`GPU-...`) or one MIG instance of a split
 //! card (`MIG-...`), which the toolkit hands over alone, with the driver's compute and utility capabilities and no
 //! other. An AMD card (`AMD-` and its PCI address) is handed over as `/dev/kfd` and its own render node, with the
@@ -36,9 +36,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use best_peer_disk::kept_free;
-use best_peer_gpu::DeviceId;
-use best_peer_runtime::{
+use windlet_node_disk::kept_free;
+use windlet_node_gpu::DeviceId;
+use windlet_node_runtime::{
     Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
     RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
 };
@@ -58,15 +58,15 @@ use bollard::Docker;
 use futures::StreamExt;
 use tokio::sync::broadcast;
 
-const LABEL: &str = "best-peer";
-const NAME_LABEL: &str = "best-peer.name";
+const LABEL: &str = "windlet-node";
+const NAME_LABEL: &str = "windlet-node.name";
 
 pub struct DockerRuntime {
     docker: Docker,
     /// When the sweep first saw each of the peer's containers exited, by this host's clock.
     exited: Arc<Mutex<Exited>>,
     /// The host address published ports are bound to: loopback when the peer runs on this host and reaches the
-    /// engines there, every interface when the container engine is on another host (`BEST_PEER_ENGINE_HOST`).
+    /// engines there, every interface when the container engine is on another host (`WINDLET_NODE_ENGINE_HOST`).
     bind_ip: String,
     tx: broadcast::Sender<Event>,
     /// Where jobs' disks are made: each a file system of its own on a loop device, capped at the size asked for.
@@ -74,10 +74,10 @@ pub struct DockerRuntime {
     /// Whether this peer can mount a disk there; one that cannot makes none, and still clears what is left there.
     /// With a disk helper: whether the helper answered at start.
     mounts: bool,
-    /// The socket of the disk helper (`best-peer-disk`) that makes, releases and removes jobs' disks for this peer,
+    /// The socket of the disk helper (`windlet-node-disk`) that makes, releases and removes jobs' disks for this peer,
     /// when it has one, and its bounds, as it listed them at start.
     helper: Option<std::path::PathBuf>,
-    helper_limits: Option<best_peer_disk::Limits>,
+    helper_limits: Option<windlet_node_disk::Limits>,
     /// Whether the engine runs on this host, so the room for its images can be read here: published ports bound to
     /// loopback, as they are when the peer reaches the engines on this host.
     engine_here: bool,
@@ -663,14 +663,14 @@ impl DockerRuntime {
     }
 
     /// The same engine, its jobs' disks made, released and removed by the disk helper listening on `socket`
-    /// (`best-peer-disk`, behavioralstate/spec#169), in the directory the helper names when it is asked for its
+    /// (`windlet-node-disk`, behavioralstate/spec#169), in the directory the helper names when it is asked for its
     /// disks now, which this peer reads for where a disk is and the room there; the bounds the helper lists with them,
     /// its `--most-bytes` and `--most-disks`, are told by [`Runtime::most_disk_bytes`] and [`Runtime::most_disks`]. A
     /// helper that does not answer then leaves this peer making no disk, as one that cannot mount, and says so at
     /// start.
     pub fn with_disk_helper(mut self, socket: std::path::PathBuf) -> Self {
-        match ask_helper(&socket, &best_peer_disk::Request::List {}, HELPER_LISTS_WITHIN) {
-            Ok(best_peer_disk::Answer::Listed {
+        match ask_helper(&socket, &windlet_node_disk::Request::List {}, HELPER_LISTS_WITHIN) {
+            Ok(windlet_node_disk::Answer::Listed {
                 dir,
                 most_bytes,
                 most_disks,
@@ -678,7 +678,7 @@ impl DockerRuntime {
             }) => {
                 self.disks = Some(dir);
                 self.mounts = true;
-                self.helper_limits = Some(best_peer_disk::Limits { most_bytes, most_disks });
+                self.helper_limits = Some(windlet_node_disk::Limits { most_bytes, most_disks });
             }
             Ok(other) => {
                 tracing::warn!(socket = %socket.display(), answer = ?other, "this peer makes no disk for a job: its disk helper did not list its disks");
@@ -698,8 +698,8 @@ impl DockerRuntime {
     async fn ask_disk_helper(
         &self,
         socket: &std::path::Path,
-        request: best_peer_disk::Request,
-    ) -> Result<best_peer_disk::Answer, RuntimeError> {
+        request: windlet_node_disk::Request,
+    ) -> Result<windlet_node_disk::Answer, RuntimeError> {
         let socket = socket.to_path_buf();
         tokio::task::spawn_blocking(move || ask_helper(&socket, &request, HELPER_WITHIN))
             .await
@@ -721,18 +721,18 @@ const HELPER_WITHIN: std::time::Duration = std::time::Duration::from_secs(600);
 #[cfg(unix)]
 fn ask_helper(
     socket: &std::path::Path,
-    request: &best_peer_disk::Request,
+    request: &windlet_node_disk::Request,
     within: std::time::Duration,
-) -> Result<best_peer_disk::Answer, RuntimeError> {
-    best_peer_disk::ask(socket, request, within).map_err(RuntimeError::NoDisk)
+) -> Result<windlet_node_disk::Answer, RuntimeError> {
+    windlet_node_disk::ask(socket, request, within).map_err(RuntimeError::NoDisk)
 }
 
 #[cfg(not(unix))]
 fn ask_helper(
     _socket: &std::path::Path,
-    _request: &best_peer_disk::Request,
+    _request: &windlet_node_disk::Request,
     _within: std::time::Duration,
-) -> Result<best_peer_disk::Answer, RuntimeError> {
+) -> Result<windlet_node_disk::Answer, RuntimeError> {
     Err(RuntimeError::NoDisk(
         "a job's disk is a file system on a loop device, which this peer makes on Linux only".into(),
     ))
@@ -746,10 +746,10 @@ const HELPER_FAILED: &str =
 /// What the disk helper answered other than `expected`: a refusal of the request by name and in its words, which name
 /// only the request and the helper's bounds; a failure, a refusal of this peer itself, or another answer, as
 /// [`HELPER_FAILED`], its words in this peer's log.
-fn not_answered(answer: best_peer_disk::Answer, expected: &str) -> RuntimeError {
-    use best_peer_disk::Refusal;
+fn not_answered(answer: windlet_node_disk::Answer, expected: &str) -> RuntimeError {
+    use windlet_node_disk::Refusal;
     match answer {
-        best_peer_disk::Answer::Refused { code, reason } if !matches!(code, Refusal::Failed | Refusal::NotThePeer) => {
+        windlet_node_disk::Answer::Refused { code, reason } if !matches!(code, Refusal::Failed | Refusal::NotThePeer) => {
             RuntimeError::NoDisk(format!("the disk helper refused ({code}): {reason}"))
         }
         other => {
@@ -842,7 +842,7 @@ fn run(program: &str, args: &[&str]) -> Result<(), RuntimeError> {
 }
 
 /// No image has this label, so a prune filtered by it removes no image of anyone's and does the rest of its work.
-const NO_IMAGE_HAS_THIS: &str = "best-peer.no-image-has-this";
+const NO_IMAGE_HAS_THIS: &str = "windlet-node.no-image-has-this";
 
 /// The pulls under way on an engine. An engine that keeps its images in containerd holds what a pull whose request ended
 /// downloaded under a lease of eight hours, so a pull asked again can go on from it, and neither time nor removing an image
@@ -1003,8 +1003,8 @@ impl Runtime for DockerRuntime {
     }
 
     /// A file system of its own for the job `id`: an ext4 file of `bytes`, allocated whole and formatted without
-    /// discard ([`best_peer_disk::format`]), on a loop device that passes no discard on
-    /// ([`best_peer_disk::no_discard`]), so the room it takes is taken now and no trim gives it back, mounted under the
+    /// discard ([`windlet_node_disk::format`]), on a loop device that passes no discard on
+    /// ([`windlet_node_disk::no_discard`]), so the room it takes is taken now and no trim gives it back, mounted under the
     /// disks' directory. It has no journal, which a disk that lives as
     /// long as its job does not need, and keeps nothing for root, so the job has all of it. Linux only, and the peer
     /// needs the capability to mount and the loop devices.
@@ -1016,12 +1016,12 @@ impl Runtime for DockerRuntime {
                         .into(),
                 ));
             }
-            let request = best_peer_disk::Request::Make {
+            let request = windlet_node_disk::Request::Make {
                 id: id.to_string(),
                 bytes,
             };
             return match self.ask_disk_helper(socket, request).await? {
-                best_peer_disk::Answer::Made { path } => Ok(path),
+                windlet_node_disk::Answer::Made { path } => Ok(path),
                 other => Err(not_answered(other, "made")),
             };
         }
@@ -1052,12 +1052,12 @@ impl Runtime for DockerRuntime {
                 .map_err(|e| RuntimeError::NoDisk(format!("no room for a disk of {bytes} bytes: {e}")))?;
             std::fs::create_dir_all(&mount).map_err(|e| RuntimeError::NoDisk(e.to_string()))?;
             let (img, mnt) = (image.to_string_lossy().to_string(), mount.to_string_lossy().to_string());
-            best_peer_disk::format(&image).map_err(RuntimeError::NoDisk)?;
+            windlet_node_disk::format(&image).map_err(RuntimeError::NoDisk)?;
             run("mount", &["-o", "loop", &img, &mnt]).map_err(|e| {
                 RuntimeError::NoDisk(format!("{e}; a job's disk is mounted by the peer, which needs the capability to mount (CAP_SYS_ADMIN) and the loop devices"))
             })?;
-            let device = best_peer_disk::loop_device_behind(&mount);
-            if let Err(why) = device.and_then(|d| best_peer_disk::no_discard(&d)) {
+            let device = windlet_node_disk::loop_device_behind(&mount);
+            if let Err(why) = device.and_then(|d| windlet_node_disk::no_discard(&d)) {
                 let _ = run("umount", &[&mnt]);
                 return Err(RuntimeError::NoDisk(format!(
                     "the disk's room could not be kept reserved: {why}"
@@ -1074,9 +1074,9 @@ impl Runtime for DockerRuntime {
 
     async fn remove_disk(&self, id: &str) -> Result<(), RuntimeError> {
         if let Some(socket) = &self.helper {
-            let request = best_peer_disk::Request::Remove { id: id.to_string() };
+            let request = windlet_node_disk::Request::Remove { id: id.to_string() };
             return match self.ask_disk_helper(socket, request).await? {
-                best_peer_disk::Answer::Removed => Ok(()),
+                windlet_node_disk::Answer::Removed => Ok(()),
                 other => Err(not_answered(other, "removed")),
             };
         }
@@ -1115,17 +1115,17 @@ impl Runtime for DockerRuntime {
         let Some(socket) = &self.helper else {
             return Ok(());
         };
-        let request = best_peer_disk::Request::Release { id: id.to_string() };
+        let request = windlet_node_disk::Request::Release { id: id.to_string() };
         match self.ask_disk_helper(socket, request).await? {
-            best_peer_disk::Answer::Released => Ok(()),
+            windlet_node_disk::Answer::Released => Ok(()),
             other => Err(not_answered(other, "released")),
         }
     }
 
     fn disks(&self) -> Vec<String> {
         if let Some(socket) = &self.helper {
-            return match ask_helper(socket, &best_peer_disk::Request::List {}, HELPER_LISTS_WITHIN) {
-                Ok(best_peer_disk::Answer::Listed { ids, .. }) => ids,
+            return match ask_helper(socket, &windlet_node_disk::Request::List {}, HELPER_LISTS_WITHIN) {
+                Ok(windlet_node_disk::Answer::Listed { ids, .. }) => ids,
                 Ok(other) => {
                     tracing::warn!(error = %not_answered(other, "listed"), "the disk helper did not list its disks");
                     vec![]
@@ -1150,7 +1150,7 @@ impl Runtime for DockerRuntime {
     /// With a disk helper, read in its directory by the rule it counts by, so it is not asked at every admission.
     fn disk_ids(&self) -> Vec<String> {
         match (&self.helper, &self.disks) {
-            (Some(_), Some(dir)) => best_peer_disk::ids_at(dir),
+            (Some(_), Some(dir)) => windlet_node_disk::ids_at(dir),
             _ => self.disks(),
         }
     }
@@ -1717,7 +1717,7 @@ fn env_of(spec: &Spec) -> Vec<String> {
 
 /// The image's declared volumes less those the spec mounts a directory over, since the engine refuses a tmpfs and a
 /// mount at one path, and the mount covers the volume as it did.
-fn unmounted(volumes: Vec<String>, mounts: &[best_peer_runtime::Mount]) -> Vec<String> {
+fn unmounted(volumes: Vec<String>, mounts: &[windlet_node_runtime::Mount]) -> Vec<String> {
     let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
     volumes
         .into_iter()
@@ -1953,7 +1953,7 @@ fn pids_of(top: &ContainerTopResponse) -> Vec<u32> {
         .collect()
 }
 
-/// The prefix of an AMD card's id before its PCI address, as best-peer-amdgpu names it.
+/// The prefix of an AMD card's id before its PCI address, as windlet-node-amdgpu names it.
 const AMD_PREFIX: &str = "AMD-";
 
 /// How a container is handed its devices: NVIDIA's through the container toolkit, an AMD card as device nodes with
@@ -2210,11 +2210,11 @@ fn lay_out(mount: &std::path::Path) -> Result<(), RuntimeError> {
         Mode::empty(),
     )
     .map_err(|e| RuntimeError::NoDisk(format!("{}: {e}", mount.display())))?;
-    let me = best_peer_disk::Peer {
+    let me = windlet_node_disk::Peer {
         uid: rustix::process::getuid().as_raw(),
         gid: rustix::process::getgid().as_raw(),
     };
-    best_peer_disk::helper::lay_out(std::os::fd::AsFd::as_fd(&root), me, 0o700)
+    windlet_node_disk::helper::lay_out(std::os::fd::AsFd::as_fd(&root), me, 0o700)
         .map_err(|e| RuntimeError::NoDisk(format!("the disk at {} cannot be laid out: {e}", mount.display())))
 }
 
@@ -2260,7 +2260,7 @@ mod network_tests {
     use super::*;
 
     fn network_of(network: Network) -> Option<String> {
-        let confinement = best_peer_runtime::Confinement {
+        let confinement = windlet_node_runtime::Confinement {
             network,
             ..Default::default()
         };
@@ -2379,7 +2379,7 @@ mod tests {
     ) -> (std::path::PathBuf, std::path::PathBuf, Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, Write};
         let dir = std::env::temp_dir().join(format!(
-            "best-peer-helper-{}-{:?}",
+            "windlet-node-helper-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -2581,7 +2581,7 @@ mod tests {
 
     #[test]
     fn the_doors_network_is_a_bridge_the_host_names_whose_containers_do_not_reach_each_other() {
-        let asked = doors_network("best-peer-doors", "bp-doors");
+        let asked = doors_network("windlet-node-doors", "bp-doors");
         let made = NetworkInspect {
             options: asked.options.clone(),
             labels: asked.labels.clone(),
@@ -2768,12 +2768,12 @@ mod tests {
         let (socket, dir, asked) = helper(|line| {
             let request: serde_json::Value = serde_json::from_str(line).unwrap();
             match request["request"].as_str().unwrap() {
-                "list" => r#"{"answer":"listed","dir":"/var/lib/best-peer-disk","ids":["job-0123456789ab"],"most_bytes":1099511627776,"most_disks":16}"#.into(),
+                "list" => r#"{"answer":"listed","dir":"/var/lib/windlet-node-disk","ids":["job-0123456789ab"],"most_bytes":1099511627776,"most_disks":16}"#.into(),
                 "make" if request["bytes"] == 1u64 << 40 => {
                     r#"{"answer":"refused","code":"too_large","reason":"past --most-bytes"}"#.into()
                 }
                 "make" => format!(
-                    r#"{{"answer":"made","path":"/var/lib/best-peer-disk/{}"}}"#,
+                    r#"{{"answer":"made","path":"/var/lib/windlet-node-disk/{}"}}"#,
                     request["id"].as_str().unwrap()
                 ),
                 "release" => r#"{"answer":"released"}"#.into(),
@@ -2787,13 +2787,13 @@ mod tests {
         assert!(rt.makes_disks());
         assert_eq!(
             rt.disks,
-            Some("/var/lib/best-peer-disk".into()),
+            Some("/var/lib/windlet-node-disk".into()),
             "the helper's directory"
         );
         assert_eq!((rt.most_disk_bytes(), rt.most_disks()), (Some(1 << 40), Some(16)));
         assert_eq!(
             rt.make_disk("job-0123456789ab", 1 << 30).await.unwrap(),
-            std::path::PathBuf::from("/var/lib/best-peer-disk/job-0123456789ab")
+            std::path::PathBuf::from("/var/lib/windlet-node-disk/job-0123456789ab")
         );
         let refused = rt.make_disk("job-ffffffffffff", 1 << 40).await.unwrap_err();
         assert!(
@@ -2824,7 +2824,7 @@ mod tests {
     #[test]
     fn a_disk_this_peer_could_not_make_is_told_in_words_that_name_nothing_of_the_host() {
         let said = as_told_to_the_order(RuntimeError::NoDisk(
-            "cannot make /home/u/.best-peer/disks: Permission denied".into(),
+            "cannot make /home/u/.windlet-node/disks: Permission denied".into(),
         ))
         .to_string();
         assert!(!said.contains('/') && said.contains("log"), "{said}");
@@ -2838,10 +2838,10 @@ mod tests {
         let (socket, dir, _) = helper(|line| {
             let request: serde_json::Value = serde_json::from_str(line).unwrap();
             match (request["request"].as_str().unwrap(), request["id"].as_str()) {
-                ("list", _) => r#"{"answer":"listed","dir":"/var/lib/best-peer-disk","ids":[],"most_bytes":1099511627776,"most_disks":16}"#.into(),
-                (_, Some("job-0123456789ab")) => r#"{"answer":"refused","code":"failed","reason":"/var/lib/best-peer-disk/job-0123456789ab.img: mkfs.ext4 failed"}"#.into(),
+                ("list", _) => r#"{"answer":"listed","dir":"/var/lib/windlet-node-disk","ids":[],"most_bytes":1099511627776,"most_disks":16}"#.into(),
+                (_, Some("job-0123456789ab")) => r#"{"answer":"refused","code":"failed","reason":"/var/lib/windlet-node-disk/job-0123456789ab.img: mkfs.ext4 failed"}"#.into(),
                 (_, Some("job-111111111111")) => r#"{"answer":"refused","code":"not_the_peer","reason":"the caller is uid 990 gid 985, not the peer"}"#.into(),
-                (_, Some("job-222222222222")) => "/var/lib/best-peer-disk is not an answer".into(),
+                (_, Some("job-222222222222")) => "/var/lib/windlet-node-disk is not an answer".into(),
                 _ => r#"{"answer":"refused","code":"too_large","reason":"a disk of 2199023255552 bytes is past the most this helper makes, 1099511627776 (--most-bytes)"}"#.into(),
             }
         });
@@ -2877,7 +2877,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn with_a_disk_helper_the_room_for_disks_is_the_file_systems_and_its_disks_are_counted_as_it_counts_them() {
-        let disks = std::env::temp_dir().join(format!("best-peer-helper-dir-{}", std::process::id()));
+        let disks = std::env::temp_dir().join(format!("windlet-node-helper-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&disks);
         std::fs::create_dir_all(&disks).unwrap();
         let listed = disks.clone();
@@ -2929,7 +2929,7 @@ mod tests {
     #[test]
     fn a_disk_this_peer_mounted_is_laid_out_as_the_helper_lays_one_out() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("best-peer-lay-out-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("windlet-node-lay-out-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         lay_out(&root).unwrap();
         let mode = |p: &str| std::fs::metadata(root.join(p)).unwrap().permissions().mode() & 0o777;
@@ -2952,7 +2952,7 @@ mod tests {
     #[test]
     fn the_disks_directory_this_peer_mounts_in_is_its_own_alone() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("best-peer-disks-dir-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("windlet-node-disks-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         disks_dir(&dir).unwrap();
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777, 0o700);
@@ -3052,7 +3052,7 @@ mod tests {
     fn the_room_under_a_directory_closed_to_this_process_is_read_at_the_mount_holding_it_and_none_when_that_is_closed_too(
     ) {
         use std::os::unix::fs::PermissionsExt;
-        let base = std::env::temp_dir().join(format!("best-peer-room-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("windlet-node-room-{}", std::process::id()));
         let inner = base.join("closed").join("root");
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::set_permissions(base.join("closed"), std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -3081,7 +3081,7 @@ mod tests {
     #[test]
     fn a_link_above_a_closed_directory_is_resolved_before_the_mount_table_is_read() {
         use std::os::unix::fs::PermissionsExt;
-        let base = std::env::temp_dir().join(format!("best-peer-link-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("windlet-node-link-{}", std::process::id()));
         let real = base.join("real");
         std::fs::create_dir_all(real.join("closed").join("root")).unwrap();
         std::os::unix::fs::symlink(&real, base.join("link")).unwrap();
@@ -3110,7 +3110,7 @@ mod tests {
     #[test]
     fn a_peer_mounts_only_with_the_capability_to() {
         let status = |caps: &str| {
-            format!("Name:\tbest-peer\nCapInh:\t0000000000000000\nCapEff:\t{caps}\nCapBnd:\t000001ffffffffff\n")
+            format!("Name:\twindlet-node\nCapInh:\t0000000000000000\nCapEff:\t{caps}\nCapBnd:\t000001ffffffffff\n")
         };
         assert!(may_mount(&status("000001ffffffffff")), "root");
         assert!(may_mount(&status("0000000000200000")), "CAP_SYS_ADMIN alone");
@@ -3119,7 +3119,7 @@ mod tests {
             "a user, or a unit with no capabilities"
         );
         assert!(!may_mount(&status("00000000001fffff")), "every capability below it");
-        assert!(!may_mount("Name:\tbest-peer\n"), "no line, no capability");
+        assert!(!may_mount("Name:\twindlet-node\n"), "no line, no capability");
         assert!(!may_mount(&status("not hex")));
     }
 
@@ -3758,7 +3758,7 @@ mod tests {
 
     #[test]
     fn a_volume_the_spec_mounts_a_directory_over_is_that_mount_and_no_tmpfs() {
-        let mount = |container: &str| best_peer_runtime::Mount {
+        let mount = |container: &str| windlet_node_runtime::Mount {
             host: format!("/disks/x{container}"),
             container: container.into(),
             read_only: false,
@@ -3774,13 +3774,13 @@ mod tests {
 
     #[test]
     fn every_container_and_network_the_adapter_asks_for_is_one_the_guard_lets_through() {
-        let rules = best_peer_docker_guard::Rules {
-            bind_under: vec!["/var/lib/best-peer-disk".into()],
-            bind_files: vec!["/usr/local/bin/best-peer".into()],
+        let rules = windlet_node_docker_guard::Rules {
+            bind_under: vec!["/var/lib/windlet-node-disk".into()],
+            bind_files: vec!["/usr/local/bin/windlet-node".into()],
             publish_on: vec!["127.77.0.1".into()],
             caller_uid: 999,
         };
-        let bound = |host: &str, container: &str, read_only: bool| best_peer_runtime::Mount {
+        let bound = |host: &str, container: &str, read_only: bool| windlet_node_runtime::Mount {
             host: host.into(),
             container: container.into(),
             read_only,
@@ -3788,13 +3788,13 @@ mod tests {
         let mut job = with_devices(&["GPU-00000000-0000-0000-0000-000000000001"], &[("A", "1")]);
         job.name = Some("o-1".into());
         job.mounts = vec![
-            bound("/var/lib/best-peer-disk/o-1/in", "/input", true),
-            bound("/var/lib/best-peer-disk/o-1/out", "/output", false),
-            bound("/var/lib/best-peer-disk/o-1/land", "/land", false),
+            bound("/var/lib/windlet-node-disk/o-1/in", "/input", true),
+            bound("/var/lib/windlet-node-disk/o-1/out", "/output", false),
+            bound("/var/lib/windlet-node-disk/o-1/land", "/land", false),
         ];
         job.confinement = Confinement {
-            network: Network::Closed("best-peer-o-1".into()),
-            user: Some(best_peer_runtime::User { uid: 65534, gid: 65534 }),
+            network: Network::Closed("windlet-node-o-1".into()),
+            user: Some(windlet_node_runtime::User { uid: 65534, gid: 65534 }),
             drop_capabilities: true,
             no_new_privileges: true,
             read_only_root: true,
@@ -3805,10 +3805,10 @@ mod tests {
         };
         let mut door = with_devices(&[], &[]);
         door.ports = vec![8889];
-        door.mounts = vec![bound("/usr/local/bin/best-peer", "/best-peer-member-proxy", true)];
+        door.mounts = vec![bound("/usr/local/bin/windlet-node", "/windlet-node-member-proxy", true)];
         door.confinement = Confinement {
             network: Network::Door {
-                network: "best-peer-o-1".into(),
+                network: "windlet-node-o-1".into(),
                 alias: "side".into(),
             },
             drop_capabilities: true,
@@ -3816,24 +3816,24 @@ mod tests {
             ..Confinement::default()
         };
         let offered = vec!["name=seccomp,profile=builtin".to_string(), "name=apparmor".to_string()];
-        for (spec, network) in [(&job, None), (&door, Some("best-peer-doors"))] {
+        for (spec, network) in [(&job, None), (&door, Some("windlet-node-doors"))] {
             let mut body = create_body(spec, "127.77.0.1", &["/data".to_string()], &offered).unwrap();
             if let (Some(network), Some(host)) = (network, body.host_config.as_mut()) {
                 host.network_mode = Some(network.into());
             }
             let body = serde_json::to_value(&body).unwrap();
             assert_eq!(
-                best_peer_docker_guard::judge_create(&body, &rules, |_| Ok(()), |n| n.starts_with("best-peer-")),
+                windlet_node_docker_guard::judge_create(&body, &rules, |_| Ok(()), |n| n.starts_with("windlet-node-")),
                 Ok(()),
                 "{body}"
             );
         }
         for network in [
-            closed_network("best-peer-o-1"),
-            doors_network("best-peer-doors", "bp-doors"),
+            closed_network("windlet-node-o-1"),
+            doors_network("windlet-node-doors", "bp-doors"),
         ] {
             let body = serde_json::to_value(&network).unwrap();
-            assert_eq!(best_peer_docker_guard::judge_network(&body), Ok(()), "{body}");
+            assert_eq!(windlet_node_docker_guard::judge_network(&body), Ok(()), "{body}");
         }
         let connect = serde_json::to_value(NetworkConnectRequest {
             container: "abc".into(),
@@ -3843,9 +3843,9 @@ mod tests {
             }),
         })
         .unwrap();
-        assert_eq!(best_peer_docker_guard::judge_connect(&connect), Ok("abc".into()));
-        assert_eq!(best_peer_docker_guard::LABEL, LABEL);
-        assert_eq!(best_peer_docker_guard::NO_IMAGE_HAS_THIS, NO_IMAGE_HAS_THIS);
+        assert_eq!(windlet_node_docker_guard::judge_connect(&connect), Ok("abc".into()));
+        assert_eq!(windlet_node_docker_guard::LABEL, LABEL);
+        assert_eq!(windlet_node_docker_guard::NO_IMAGE_HAS_THIS, NO_IMAGE_HAS_THIS);
     }
 
     fn with_devices(devices: &[&str], env: &[(&str, &str)]) -> Spec {
@@ -3900,7 +3900,7 @@ mod tests {
         engine.confinement = Confinement::serving();
         assert_eq!(create_body(&engine, "127.0.0.1", &[], &[]).unwrap().user, None);
         let mut other = with_devices(&[], &[]);
-        other.confinement.user = Some(best_peer_runtime::User { uid: 1234, gid: 5678 });
+        other.confinement.user = Some(windlet_node_runtime::User { uid: 1234, gid: 5678 });
         assert_eq!(
             create_body(&other, "127.0.0.1", &[], &[]).unwrap().user.as_deref(),
             Some("1234:5678")

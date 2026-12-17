@@ -5,9 +5,9 @@ use sha2::{Digest, Sha256};
 
 use crate::settings::{Cleartext, Key};
 
-pub const STORE: &str = "BEST_PEER_MEMBER_STORE";
-pub const STORE_KEY_ID: &str = "BEST_PEER_MEMBER_STORE_KEY_ID";
-pub const STORE_SECRET: &str = "BEST_PEER_MEMBER_STORE_KEY";
+pub const STORE: &str = "WINDLET_NODE_MEMBER_STORE";
+pub const STORE_KEY_ID: &str = "WINDLET_NODE_MEMBER_STORE_KEY_ID";
+pub const STORE_SECRET: &str = "WINDLET_NODE_MEMBER_STORE_KEY";
 pub const DEFAULT_REGION: &str = "us-east-1";
 /// S3 refuses to complete an upload whose parts but the last are smaller.
 pub const SMALLEST_PART: u64 = 5 << 20;
@@ -728,7 +728,7 @@ mod tests {
                 Cleartext::Loopback
             )
             .is_ok(),
-            "http to a loopback store, as BEST_PEER_MEMBER_CLEARTEXT allows any loopback"
+            "http to a loopback store, as WINDLET_NODE_MEMBER_CLEARTEXT allows any loopback"
         );
     }
 

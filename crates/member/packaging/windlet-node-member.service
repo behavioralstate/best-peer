@@ -1,0 +1,24 @@
+[Unit]
+Description=windlet-node member
+Requires=docker.service windlet-node-docker-guard.socket
+After=docker.service network-online.target windlet-node-disk.socket windlet-node-docker-guard.socket
+Wants=network-online.target windlet-node-disk.socket
+
+[Service]
+User=windlet-node
+Group=windlet-node
+Environment=DOCKER_HOST=unix:///run/windlet-node-docker.sock
+EnvironmentFile=/etc/windlet-node-member/env
+StateDirectory=windlet-node-member
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/windlet-node member
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

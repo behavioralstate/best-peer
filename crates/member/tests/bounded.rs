@@ -9,20 +9,20 @@ use axum::body::Body;
 use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
-use best_peer_member::platform::{Platform, Sent, REFUSAL_CHARS};
-use best_peer_member::stream::STREAM_CAP;
-use best_peer_member::Node;
-use best_peer_runtime::Runtime;
+use windlet_node_member::platform::{Platform, Sent, REFUSAL_CHARS};
+use windlet_node_member::stream::STREAM_CAP;
+use windlet_node_member::Node;
+use windlet_node_runtime::Runtime;
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     data: String,
     stop: Option<oneshot::Sender<()>>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 impl Up {
@@ -31,7 +31,7 @@ impl Up {
         let engine = Arc::new(engine());
         let data = data_dir();
         let node = Node::new(
-            settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]),
+            settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]),
             Arc::new(card()),
             engine.clone(),
             quick(),

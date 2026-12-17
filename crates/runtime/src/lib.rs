@@ -1,4 +1,4 @@
-//! The container runtime abstraction best-peer owns.
+//! The container runtime abstraction windlet-node owns.
 //!
 //! A peer runs workloads it did not write, in containers an engine it did not write manages. Everything the door
 //! says about a workload (pulled, started, ready, out of memory, finished, failed) is an [`Event`] from this trait's
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use best_peer_gpu::DeviceId;
+use windlet_node_gpu::DeviceId;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -787,7 +787,7 @@ impl Fake {
             refusal: Mutex::new(None),
             stop_refusal: Mutex::new(None),
             isolation: Isolation::Container,
-            disks: std::env::temp_dir().join("best-peer-fake-disks").join(uuid_like()),
+            disks: std::env::temp_dir().join("windlet-node-fake-disks").join(uuid_like()),
             disk_free: Mutex::new(1 << 40),
             disks_made: Mutex::new(HashMap::new()),
             broken_disk: Mutex::new(None),

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::node::DRAINED_READINGS;
-use best_peer_member::Node;
+use windlet_node_member::node::DRAINED_READINGS;
+use windlet_node_member::Node;
 use support::*;
 
 const OWN: &str = "1111111111111111111111111111111111111111";
@@ -64,9 +64,9 @@ async fn upgradable(with_dir: bool, bound: Duration) -> Upgradable {
     if with_dir {
         private_dir(&Path::new(&data).join("upgrade"));
     }
-    let mut settings = settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]);
+    let mut settings = settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]);
     settings.build = Some(OWN.into());
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         upgrade_bound: bound,
         ..quick()
     };
@@ -126,8 +126,8 @@ async fn a_machine_set_to_manual_upgrades_neither_drains_nor_asks_whatever_its_d
     let mut settings = settings(
         &fake.url,
         &[
-            ("BEST_PEER_MEMBER_DATA", &data),
-            ("BEST_PEER_MEMBER_UPGRADES", "manual"),
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_UPGRADES", "manual"),
         ],
     );
     settings.build = Some(OWN.into());
@@ -318,7 +318,7 @@ async fn a_node_installed_without_upgrades_or_releases_says_how_to_upgrade_it_by
     let (log, _guard) = capture();
     let fake = FakePlatform::start().await;
     let data = data_dir();
-    let mut settings = settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]);
+    let mut settings = settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]);
     settings.build = Some(OWN.into());
     settings.releases = None;
     let node = Node::new(settings, Arc::new(card()), Arc::new(engine()), quick())
@@ -328,7 +328,7 @@ async fn a_node_installed_without_upgrades_or_releases_says_how_to_upgrade_it_by
     drained(&u).await;
     let text = log.text();
     assert_eq!(text.matches("set up no upgrades").count(), 1, "{text}");
-    assert!(text.contains("systemctl restart best-peer-member"), "{text}");
+    assert!(text.contains("systemctl restart windlet-node-member"), "{text}");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -337,10 +337,10 @@ async fn the_release_watch_is_quiet_while_the_node_upgrades_itself() {
     let fake = FakePlatform::start().await;
     let data = data_dir();
     private_dir(&Path::new(&data).join("upgrade"));
-    let mut settings = settings(&fake.url, &[("BEST_PEER_MEMBER_DATA", &data)]);
+    let mut settings = settings(&fake.url, &[("WINDLET_NODE_MEMBER_DATA", &data)]);
     settings.build = Some(OWN.into());
     fake.release(200, WANTED);
-    let tuning = best_peer_member::Tuning {
+    let tuning = windlet_node_member::Tuning {
         update_after: Duration::ZERO,
         update_every: Duration::from_millis(50),
         ..quick()

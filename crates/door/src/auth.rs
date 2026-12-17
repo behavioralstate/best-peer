@@ -287,7 +287,7 @@ pub trait Approver: Send + Sync {
 }
 
 /// Approval by whoever controls the machine: a token the peer wrote to its data directory, which only that person
-/// can read, presented back through `best-peer approve <code>`.
+/// can read, presented back through `windlet-node approve <code>`.
 pub struct LocalApprover {
     token: String,
 }
@@ -346,7 +346,7 @@ fn restrict(_path: &Path) -> std::io::Result<()> {
 impl Approver for LocalApprover {
     fn instructions(&self, user_code: &str) -> String {
         format!(
-            "This peer admits agents on the word of whoever controls the machine it runs on. On that machine, run: best-peer approve {user_code}"
+            "This peer admits agents on the word of whoever controls the machine it runs on. On that machine, run: windlet-node approve {user_code}"
         )
     }
 
@@ -805,7 +805,7 @@ impl Auth {
             )
         };
         format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>best-peer: admit an agent</title></head><body style=\"font-family:system-ui;max-width:40em;margin:3em auto\"><h1>Admit an agent</h1>{body}</body></html>"
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>windlet-node: admit an agent</title></head><body style=\"font-family:system-ui;max-width:40em;margin:3em auto\"><h1>Admit an agent</h1>{body}</body></html>"
         )
     }
 
@@ -1805,7 +1805,7 @@ mod tests {
         let b = LocalApprover::open(dir.path()).unwrap();
         assert_eq!(a.token, b.token);
         assert!(a.token.len() >= 40);
-        assert!(a.instructions("ABCD-EFGH").contains("best-peer approve ABCD-EFGH"));
+        assert!(a.instructions("ABCD-EFGH").contains("windlet-node approve ABCD-EFGH"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

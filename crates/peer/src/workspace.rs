@@ -21,8 +21,8 @@ use axum::http::Uri;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
-use best_peer_door::auth::{Credential, Grant};
-use best_peer_door::{Auth, BestError, Door, Emitter, Envelope, EventLog, Limits, Partition, Stored, View};
+use windlet_node_door::auth::{Credential, Grant};
+use windlet_node_door::{Auth, BestError, Door, Emitter, Envelope, EventLog, Limits, Partition, Stored, View};
 use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -167,7 +167,7 @@ impl Workspaces {
     }
 
     /// The members of a live cloud whose recorded endpoint this peer's cleartext rule refuses, as
-    /// `(workspace, cloud, peer, endpoint)`: recorded before the rule, or while `BEST_PEER_CLEARTEXT=vpn` was set.
+    /// `(workspace, cloud, peer, endpoint)`: recorded before the rule, or while `WINDLET_NODE_CLEARTEXT=vpn` was set.
     pub fn cleartext_members(&self) -> Vec<(String, String, String, String)> {
         let mut out = Vec::new();
         for ws in self.all() {
@@ -184,7 +184,7 @@ impl Workspaces {
     /// member (behavioralstate/spec#47): what each member showed its cloud at the last tick it answered. For a
     /// collector (`member` none) every workspace's, the workloads' included; for a holder, only the workspaces it
     /// is a member of, and of them the machines' series alone.
-    pub fn federated(&self, member: Option<&str>) -> Vec<best_peer_door::metrics::Family> {
+    pub fn federated(&self, member: Option<&str>) -> Vec<windlet_node_door::metrics::Family> {
         let mut out = Vec::new();
         for ws in self
             .all()
@@ -210,7 +210,7 @@ impl Workspaces {
     pub async fn start(&self) {
         for ws in self.all() {
             if let Some(door) = ws.door() {
-                best_peer_door::resume(&door).await;
+                windlet_node_door::resume(&door).await;
             }
             ws.start();
         }
@@ -413,7 +413,7 @@ impl Workspaces {
         Err(BestError::bad_request(
             "WORKSPACES_EXCEEDED",
             format!(
-                "this credential may own {ceiling} workspace(s) at once and owns {}: {}; archive-workspace ends one no longer used, once its clouds are archived. A credential that may own more is a new sign-in, approved with best-peer approve <code> --workspaces N, and a new identity, which opens none of these",
+                "this credential may own {ceiling} workspace(s) at once and owns {}: {}; archive-workspace ends one no longer used, once its clouds are archived. A credential that may own more is a new sign-in, approved with windlet-node approve <code> --workspaces N, and a new identity, which opens none of these",
                 owned.len(),
                 list(owned.iter())
             ),
@@ -450,7 +450,7 @@ async fn tenant_manifest(State(reg): State<Arc<Workspaces>>, UrlPath(id): UrlPat
     match reg.get(&id).and_then(|ws| ws.door()) {
         Some(door) => (
             [(axum::http::header::CONTENT_TYPE, "application/json")],
-            Json(best_peer_door::manifest::manifest(&door)),
+            Json(windlet_node_door::manifest::manifest(&door)),
         )
             .into_response(),
         None => BestError::not_found(
@@ -474,14 +474,14 @@ async fn dispatch(
     let id = params.get("workspace").cloned().unwrap_or_default();
     let key = req
         .headers()
-        .get(best_peer_door::auth::AUTH_HEADER)
+        .get(windlet_node_door::auth::AUTH_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .unwrap_or("");
     let Some(who) = (!key.is_empty()).then(|| reg.ctx.auth.authenticate(key)).flatten() else {
         return BestError::unauthorized().into_response();
     };
-    best_peer_door::router::Answered::record(&req, &who);
+    windlet_node_door::router::Answered::record(&req, &who);
     let open = reg
         .get(&id)
         .filter(|ws| ws.is_member(&who.holder()))
@@ -575,7 +575,7 @@ impl Membership for Workspaces {
             .split_once(':')
             .map(|(sender, _)| sender.to_string())
             .unwrap_or_default();
-        let owner = best_peer_door::auth::holder_of_hash(&sender);
+        let owner = windlet_node_door::auth::holder_of_hash(&sender);
         // Counted again with what its owner owns now, under the one lock: another create admitted at the same time
         // may have taken the last place.
         let _deciding = self.deciding.lock().unwrap();
@@ -633,7 +633,7 @@ impl Membership for Workspaces {
         let by = em
             .command_key()
             .split_once(':')
-            .map(|(sender, _)| best_peer_door::auth::holder_of_hash(sender))
+            .map(|(sender, _)| windlet_node_door::auth::holder_of_hash(sender))
             .unwrap_or_default();
         self.tell_if_there(
             &em,
@@ -676,7 +676,7 @@ impl Membership for Workspaces {
         let who = em
             .command_key()
             .split_once(':')
-            .map(|(sender, _)| best_peer_door::auth::holder_of_hash(sender))
+            .map(|(sender, _)| windlet_node_door::auth::holder_of_hash(sender))
             .unwrap_or_default();
         self.tell_if_there(
             &em,
@@ -715,7 +715,7 @@ impl Membership for Workspaces {
         let who = em
             .command_key()
             .split_once(':')
-            .map(|(sender, _)| best_peer_door::auth::holder_of_hash(sender))
+            .map(|(sender, _)| windlet_node_door::auth::holder_of_hash(sender))
             .unwrap_or_default();
         self.tell_if_there(
             &em,
@@ -746,7 +746,7 @@ impl Membership for Workspaces {
         let owner = em
             .command_key()
             .split_once(':')
-            .map(|(sender, _)| best_peer_door::auth::holder_of_hash(sender))
+            .map(|(sender, _)| windlet_node_door::auth::holder_of_hash(sender))
             .unwrap_or_default();
         // Another archive admitted at the same time may have ended it; a cloud configured since the admission is
         // seen here, and none can be made live once this passed.
@@ -929,7 +929,7 @@ impl Workspace {
             .with_view(Workspaces::size_terms())
             .with_limits(ctx.limits.clone()),
         );
-        let router = best_peer_door::tenant_router(door.clone());
+        let router = windlet_node_door::tenant_router(door.clone());
         *me.door.lock().unwrap() = Some(door);
         *me.router.lock().unwrap() = Some(router);
         Ok(me)
@@ -1289,7 +1289,7 @@ impl Clouds for Workspace {
                 return Err(BestError::bad_request(
                     "CLEARTEXT_MEMBER",
                     format!(
-                        "endpoint {endpoint} is cleartext off loopback: the cloud's credential would travel unencrypted to peer {}; name it by its https:// endpoint, as its manifest advertises it, or have this door's operator set BEST_PEER_CLEARTEXT=vpn when a VPN carries it",
+                        "endpoint {endpoint} is cleartext off loopback: the cloud's credential would travel unencrypted to peer {}; name it by its https:// endpoint, as its manifest advertises it, or have this door's operator set WINDLET_NODE_CLEARTEXT=vpn when a VPN carries it",
                         m.peer
                     ),
                 )
@@ -1614,7 +1614,7 @@ impl Service for Workspace {
         }
         Ok(json!({
             "driver": null,
-            "observed_at": best_peer_door::envelope::now_rfc3339(),
+            "observed_at": windlet_node_door::envelope::now_rfc3339(),
             "devices": devices,
             "peers": peers
         }))
@@ -1851,9 +1851,9 @@ impl Service for Workspace {
     }
 }
 
-/// A door started with `BEST_PEER_MEMBERS` set is refused, with the commands that configure a cloud.
+/// A door started with `WINDLET_NODE_MEMBERS` set is refused, with the commands that configure a cloud.
 pub fn members_variable_replaced(value: &str) -> String {
     format!(
-        "BEST_PEER_MEMBERS is set ({value}) and no longer read: a cloud is configured through the door, not the process. Start the peer without it, sign in, then create-workspace at the root and configure-cloud in the workspace with the same members as name=endpoint; the README's \"More than one machine\" has the steps"
+        "WINDLET_NODE_MEMBERS is set ({value}) and no longer read: a cloud is configured through the door, not the process. Start the peer without it, sign in, then create-workspace at the root and configure-cloud in the workspace with the same members as name=endpoint; the README's \"More than one machine\" has the steps"
     )
 }

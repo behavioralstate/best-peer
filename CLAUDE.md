@@ -6,7 +6,7 @@ before changing anything, and keep it the current rule when a change moves the p
 - Starting on an issue, move it to In progress on the Behavioralstate board first (project 4 of Amarcode-Studios, its
   Status field: `gh project item-edit`, or the board itself), and its epic to In progress if it was not; once its code is
   in a release, with only a host proof or the owner's acceptance left, move it to In review (SDLC.md
-  section 1). An issue carries its one epic's label (`best-peer-01`, `windlet-02`), the label the epic carries
+  section 1). An issue carries its one epic's label (`windlet-node-01`, `windlet-02`), the label the epic carries
   beside `epic`, and no other epic's.
 - Every change is made on `main` and pushed there, the owner's and every maintainer's; no branch and no pull request
   is needed. The subject is one plain sentence saying what changed and why, with no type prefix (`feat:`, `fix:`);
@@ -24,7 +24,7 @@ before changing anything, and keep it the current rule when a change moves the p
 - A contributor without write access sends a pull request from a fork; `/best-review <number>` reviews it the same
   way and posts the findings there. A maintainer merges it once they are answered, the local gate is green on what would land, its head squashed onto `main` (run only after its diff has been read, since it runs the contributor's code) and CI is green.
 - The BEST spec is stable (behavioralstate/spec#37 holds the rule). A behaviour the spec does not mention is
-  best-peer's own, documented in the README: never an entry on #37, a spec issue or a spec pull request, and never a
+  windlet-node's own, documented in the README: never an entry on #37, a spec issue or a spec pull request, and never a
   review finding. Only the owner changes the spec, on proof that two independent implementations read the same
   sentence differently and a client failed; a session that believes it holds that proof brings it to the owner in
   the chat and stops. An adapter is proven on a host by hand, with the proof on the slice's issue.

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use best_peer_runtime::{Following, Output, Written};
+use windlet_node_runtime::{Following, Output, Written};
 use serde_json::{json, Value};
 
 use crate::platform::{Platform, Sent, LONGEST_THROTTLE};
@@ -327,7 +327,7 @@ impl Logs {
 
     pub fn note(&self, order: &str, line: &str) {
         if let Some(notes) = self.notes.lock().unwrap().get(order) {
-            let _ = notes.send(format!("[best-peer] {line}\n"));
+            let _ = notes.send(format!("[windlet-node] {line}\n"));
         }
     }
 

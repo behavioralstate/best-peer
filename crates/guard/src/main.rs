@@ -3,7 +3,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let given: Vec<String> = std::env::args().skip(1).collect();
     if given == ["--version"] {
-        println!("best-peer-docker-guard {}", env!("CARGO_PKG_VERSION"));
+        println!("windlet-node-docker-guard {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     #[cfg(unix)]
@@ -11,14 +11,14 @@ fn main() -> ExitCode {
         match serve::run(&given) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("best-peer-docker-guard: {e}");
+                eprintln!("windlet-node-docker-guard: {e}");
                 ExitCode::FAILURE
             }
         }
     }
     #[cfg(not(unix))]
     {
-        eprintln!("best-peer-docker-guard runs on Linux");
+        eprintln!("windlet-node-docker-guard runs on Linux");
         ExitCode::FAILURE
     }
 }
@@ -29,7 +29,7 @@ mod serve {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use best_peer_docker_guard::{Engine, Guard, Rules};
+    use windlet_node_docker_guard::{Engine, Guard, Rules};
     use bytes::Bytes;
     use http_body_util::combinators::BoxBody;
     use http_body_util::{BodyExt, Full, Limited};
@@ -97,7 +97,7 @@ mod serve {
     pub fn run(given: &[String]) -> Result<(), String> {
         let mut args = args(given)?;
         let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd cannot be read: {e}"))?;
-        let caller = best_peer_disk::peer_in(&passwd, &args.caller)
+        let caller = windlet_node_disk::peer_in(&passwd, &args.caller)
             .ok_or_else(|| format!("--caller {} is no user in /etc/passwd", args.caller))?;
         args.rules.caller_uid = caller.uid;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -107,20 +107,20 @@ mod serve {
         runtime.block_on(async move {
             let listener = listener(args.listen.as_deref())?;
             let guard = Arc::new(Guard::new(Socket { engine: args.engine }, args.rules));
-            eprintln!("best-peer-docker-guard: answering uid {} only", caller.uid);
+            eprintln!("windlet-node-docker-guard: answering uid {} only", caller.uid);
             loop {
                 let (stream, _) = listener.accept().await.map_err(|e| format!("the socket: {e}"))?;
                 match stream.peer_cred() {
                     Ok(cred) if cred.uid() == caller.uid => {}
                     Ok(cred) => {
                         eprintln!(
-                            "best-peer-docker-guard: uid {} is not the member's, and is refused",
+                            "windlet-node-docker-guard: uid {} is not the member's, and is refused",
                             cred.uid()
                         );
                         continue;
                     }
                     Err(e) => {
-                        eprintln!("best-peer-docker-guard: the caller cannot be told: {e}");
+                        eprintln!("windlet-node-docker-guard: the caller cannot be told: {e}");
                         continue;
                     }
                 }
@@ -169,7 +169,7 @@ mod serve {
             Err(_) => {
                 return Ok(answer(
                     StatusCode::PAYLOAD_TOO_LARGE,
-                    "best-peer-docker-guard: the body is too long",
+                    "windlet-node-docker-guard: the body is too long",
                 ))
             }
         };
@@ -181,10 +181,10 @@ mod serve {
         {
             Ok(passed) => Bytes::from(passed),
             Err(why) => {
-                eprintln!("best-peer-docker-guard: refused {} {path}: {why}", parts.method);
+                eprintln!("windlet-node-docker-guard: refused {} {path}: {why}", parts.method);
                 return Ok(answer(
                     StatusCode::FORBIDDEN,
-                    &format!("best-peer-docker-guard refuses {} {path}: {why}", parts.method),
+                    &format!("windlet-node-docker-guard refuses {} {path}: {why}", parts.method),
                 ));
             }
         };
@@ -203,7 +203,7 @@ mod serve {
             Ok(response) => Ok(response.map(|b| b.boxed())),
             Err(e) => Ok(answer(
                 StatusCode::BAD_GATEWAY,
-                &format!("best-peer-docker-guard: the engine: {e}"),
+                &format!("windlet-node-docker-guard: the engine: {e}"),
             )),
         }
     }

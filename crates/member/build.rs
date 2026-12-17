@@ -14,13 +14,13 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=BEST_PEER_MEMBER_BUILD");
-    let given = std::env::var("BEST_PEER_MEMBER_BUILD").ok();
+    println!("cargo:rerun-if-env-changed=WINDLET_NODE_MEMBER_BUILD");
+    let given = std::env::var("WINDLET_NODE_MEMBER_BUILD").ok();
     let build = match given.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
         Some(g) => match commit(g) {
             Some(c) => Some(c),
             None => panic!(
-                "BEST_PEER_MEMBER_BUILD={g:?} is not a commit: write the full lowercase sha the node is built from"
+                "WINDLET_NODE_MEMBER_BUILD={g:?} is not a commit: write the full lowercase sha the node is built from"
             ),
         },
         None => {
@@ -43,7 +43,7 @@ fn main() {
         }
     };
     println!(
-        "cargo:rustc-env=BEST_PEER_MEMBER_NODE_COMMIT={}",
+        "cargo:rustc-env=WINDLET_NODE_MEMBER_NODE_COMMIT={}",
         build.unwrap_or_default()
     );
 }

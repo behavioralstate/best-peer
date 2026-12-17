@@ -1,4 +1,4 @@
-# best-peer
+# windlet-node
 
 A peer is one binary on a machine with a GPU that puts that machine behind a
 [Behavioral State Protocol](https://behavioralstate.io) door. An agent that knows only the door's manifest can read the
@@ -9,7 +9,7 @@ clouds in it, named pools of peers whose owners admit the cloud at their console
 a workspace and every fact about it names the cloud, the peer and the device. Peers find, name and vouch for each
 other through BEST doors too, so the same word carries to the end game: a network of peers and no centre.
 
-best-peer is an implementation of BEST written in Rust from the spec text alone, sharing no code with any other, so
+windlet-node is an implementation of BEST written in Rust from the spec text alone, sharing no code with any other, so
 the spec is proven portable and its gaps surface. It wraps an existing runtime (containers with the NVIDIA container
 toolkit running Ollama or vLLM) and builds no engine of its own. A prompt is a BEST command and its answer a BEST
 event; the peer reaches the engine's own API behind an abstraction it owns, and nothing of the engine is on the door:
@@ -32,52 +32,52 @@ other cases are one variable away. What the terminal shows at each step is writt
 finding worth sending back.
 
 **Before you start.** The peer reads the card through the NVIDIA driver, so a GPU host needs the driver installed
-and loaded; the peer refuses to start without it. A host with AMD cards sets `BEST_PEER_GPU=amdgpu` and needs the
-amdgpu driver and ROCm installed. A host with no card (a laptop, a Mac) sets `BEST_PEER_GPU=none` and
+and loaded; the peer refuses to start without it. A host with AMD cards sets `WINDLET_NODE_GPU=amdgpu` and needs the
+amdgpu driver and ROCm installed. A host with no card (a laptop, a Mac) sets `WINDLET_NODE_GPU=none` and
 the CPU is the one device. Then one of two ways to run models, each with what it asks of the machine:
 
 | Way | What the machine needs | Settings |
 |---|---|---|
 | **Docker** (the default) | Docker Engine running and reachable by your user (`docker ps` without `sudo`, or run the peer with it), and for an NVIDIA card the NVIDIA container toolkit registered with it, so that `docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi` lists the card; an AMD card needs no toolkit. Room under Docker's storage for the engine image and the model weights, a few GB. | None: the peer pulls the engine image, starts the container, publishes its port. |
-| **Native** | Ollama installed and running as a service on its own port. The peer pulls the model through it and claims its port; nothing is started or stopped. No jobs and no images: `run-job` and `pull-image` are refused at ingest, with the fix, and a deploy tells no image pulled. | `BEST_PEER_RUNTIME=native`. Ollama keeps its own bind, loopback as installed: a prompt reaches it as a command through the door. |
+| **Native** | Ollama installed and running as a service on its own port. The peer pulls the model through it and claims its port; nothing is started or stopped. No jobs and no images: `run-job` and `pull-image` are refused at ingest, with the fix, and a deploy tells no image pulled. | `WINDLET_NODE_RUNTIME=native`. Ollama keeps its own bind, loopback as installed: a prompt reaches it as a command through the door. |
 
-`BEST_PEER_RUNTIME=fake` is a third way for a machine with neither: the surface answers, nothing runs. Every other
+`WINDLET_NODE_RUNTIME=fake` is a third way for a machine with neither: the surface answers, nothing runs. Every other
 variable has a default that fits these two ways; [Run](#run) lists them for a setup that differs.
 
 **1. Download and run.** One line installs the newest release, or upgrades the one you have:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/behavioralstate/best-peer/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/windlet-io/Windlet.Node/main/install.sh | sh
 ```
 
-It takes the release's archive for your machine, checks it against `SHA256SUMS`, and puts `best-peer` where one
-already is on your PATH, so a rerun upgrades in place, else in `~/.local/bin` (`BEST_PEER_INSTALL_DIR` chooses another
-place over both; `BEST_PEER_VERSION=0.0.12` pins a release). On Windows, in PowerShell, the same, the first time into
-`%LOCALAPPDATA%\Programs\best-peer`, added to your PATH:
+It takes the release's archive for your machine, checks it against `SHA256SUMS`, and puts `windlet-node` where one
+already is on your PATH, so a rerun upgrades in place, else in `~/.local/bin` (`WINDLET_NODE_INSTALL_DIR` chooses another
+place over both; `WINDLET_NODE_VERSION=0.0.12` pins a release). On Windows, in PowerShell, the same, the first time into
+`%LOCALAPPDATA%\Programs\windlet-node`, added to your PATH:
 
 ```powershell
-irm https://raw.githubusercontent.com/behavioralstate/best-peer/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/windlet-io/Windlet.Node/main/install.ps1 | iex
 ```
 
 Neither touches the data folder, so an upgrade keeps the credentials and the certificate. From then on the peer is
-`best-peer` in any terminal (a new one, on Windows), and the steps below run it so: `best-peer --version`, then
-`best-peer` to start it; `best-peer --help` lists the commands and the settings to start with. Or take the archive by hand, unpack it, and run it from its folder as `./best-peer`:
+`windlet-node` in any terminal (a new one, on Windows), and the steps below run it so: `windlet-node --version`, then
+`windlet-node` to start it; `windlet-node --help` lists the commands and the settings to start with. Or take the archive by hand, unpack it, and run it from its folder as `./windlet-node`:
 
 ```bash
-curl -fLO https://github.com/behavioralstate/best-peer/releases/latest/download/best-peer-x86_64-unknown-linux-gnu.tar.gz
-tar xzf best-peer-x86_64-unknown-linux-gnu.tar.gz
-cd best-peer-x86_64-unknown-linux-gnu
-./best-peer --version
-./best-peer
+curl -fLO https://github.com/windlet-io/Windlet.Node/releases/latest/download/windlet-node-x86_64-unknown-linux-gnu.tar.gz
+tar xzf windlet-node-x86_64-unknown-linux-gnu.tar.gz
+cd windlet-node-x86_64-unknown-linux-gnu
+./windlet-node --version
+./windlet-node
 ```
 
-On Windows x86_64 the archive is `best-peer-x86_64-pc-windows-msvc.zip`, on macOS Apple silicon
-`best-peer-aarch64-apple-darwin.tar.gz`. The [releases](https://github.com/behavioralstate/best-peer/releases) page
+On Windows x86_64 the archive is `windlet-node-x86_64-pc-windows-msvc.zip`, on macOS Apple silicon
+`windlet-node-aarch64-apple-darwin.tar.gz`. The [releases](https://github.com/windlet-io/Windlet.Node/releases) page
 holds the same archives under names that carry the version, for pinning one, with `SHA256SUMS` to check them against.
 
-It prints one line, `best-peer is serving its door`, with where it listens and its data folder, and then waits:
+It prints one line, `windlet-node is serving its door`, with where it listens and its data folder, and then waits:
 nothing else appears until a client talks to it. On Linux, a peer run without root (or the capability to mount and
-the loop devices) and without the disk helper (`BEST_PEER_DISK_HELPER`) prints one more first, `this peer makes no
+the loop devices) and without the disk helper (`WINDLET_NODE_DISK_HELPER`) prints one more first, `this peer makes no
 disk for a job`: it runs every other job, and refuses one with inputs or outputs (`NO_DISK`), since a job's disk is
 one it mounts. If it exits instead, the message names what is missing (the
 driver, Docker) and the variable that serves without it. `http://127.0.0.1:7777/.well-known/best` in a browser is
@@ -87,17 +87,17 @@ the manifest, the one document an agent needs.
 For a person elsewhere, listen on every interface and say the address they will reach, as `https://`:
 
 ```bash
-BEST_PEER_LISTEN=0.0.0.0:7777 BEST_PEER_ENDPOINT=https://<address they reach>:7777 best-peer
+WINDLET_NODE_LISTEN=0.0.0.0:7777 WINDLET_NODE_ENDPOINT=https://<address they reach>:7777 windlet-node
 ```
 
 The peer makes itself a certificate at first start, keeps it in its data folder and names the file in the line
 `https with a certificate this peer made`: send that file to the person connecting, and their client trusts it
 (`NODE_EXTRA_CA_CERTS=<file>` for a Node client, `SSL_CERT_FILE=<file>` for a Python one, `--cacert <file>` for
 curl). A certificate of your own, from your CA or a public one for a name you hold, is
-`BEST_PEER_TLS_CERT=<chain.pem> BEST_PEER_TLS_KEY=<key.pem>`; the peer checks nothing about it beyond that it
+`WINDLET_NODE_TLS_CERT=<chain.pem> WINDLET_NODE_TLS_KEY=<key.pem>`; the peer checks nothing about it beyond that it
 loads. An `http://` endpoint is served on loopback alone: off it the credential would travel in the clear, and the
 peer refuses to start, saying what to set. A hop that a VPN already encrypts (a WireGuard or Tailscale address) is
-the one exception, and you say so: `BEST_PEER_CLEARTEXT=vpn` serves `http://` off loopback, with a warning at start,
+the one exception, and you say so: `WINDLET_NODE_CLEARTEXT=vpn` serves `http://` off loopback, with a warning at start,
 and lets this door's clouds reach members over `http://`. Behind a proxy, let it pass TLS through, or re-encrypt to
 the peer's own certificate. There is no relay in the peer, so across the internet the address is one you make
 reachable (a static IP with a port forward, a Tailscale IP), and the firewall lets in 7777 and nothing else: a prompt
@@ -109,7 +109,7 @@ loopback whatever the door listens on, and nothing of them is on the door.
 At your machine:
 
 ```bash
-best-peer approve 8BB9-CB44
+windlet-node approve 8BB9-CB44
 ```
 
 Their client's next poll receives a key under that name. No accounts, no passwords: whoever controls the machine
@@ -122,7 +122,7 @@ on host memory, cores, tasks and open files) unless you add `--open-jobs`. `--ex
 ends without anyone remembering to take it back. To take a key back sooner, at your machine:
 
 ```bash
-best-peer revoke <name>
+windlet-node revoke <name>
 ```
 
 with the name it was approved under: every request carrying it is refused from then on, an event stream it holds
@@ -139,15 +139,15 @@ runs on the card runs on. Clients read `busy`, never what you run, and the peer 
 your use is read live and never written to its log. To take the machine back yourself, at your machine:
 
 ```bash
-best-peer hold --for 2h               # every device, the CPU included, takes no new work for two hours
-best-peer hold --while 4242           # while process 4242 runs; stays in the terminal, Ctrl-C releases
-best-peer hold --device <id> --now    # one device, and what runs on it ends now, each holder told
-best-peer release                     # every device takes work again
+windlet-node hold --for 2h               # every device, the CPU included, takes no new work for two hours
+windlet-node hold --while 4242           # while process 4242 runs; stays in the terminal, Ctrl-C releases
+windlet-node hold --device <id> --now    # one device, and what runs on it ends now, each holder told
+windlet-node release                     # every device takes work again
 ```
 
-`--until 2026-10-20T22:00:00Z` names the end instead, and with neither a hold lasts until `best-peer release`; one by
+`--until 2026-10-20T22:00:00Z` names the end instead, and with neither a hold lasts until `windlet-node release`; one by
 `--while` ends after twelve hours at most unless you say otherwise, and needs Linux: elsewhere hold with `--for` or
-`--until` and end it with `best-peer release`. When it ends it releases only its own hold: a device you held again
+`--until` and end it with `windlet-node release`. When it ends it releases only its own hold: a device you held again
 meanwhile stays held. `--reason maintenance` is one line every approved
 client reads, and with `--now` the holders whose work ended read it after `held by its owner`; a hold needs none.
 A held CPU takes no job with no device either, and `--now` on it ends one. `--now` also ends what was starting on the device, its image still pulling, as soon as it starts if the hold still
@@ -161,24 +161,24 @@ all: it is this machine, so a proxy on this machine in front of the door takes t
 proxy on another machine puts every caller behind it under one count of sixteen. The door reads no forwarded
 address, since any client can write one; with a proxy, set the ceiling per address there.
 
-**4. More than one machine.** Run a peer on each, and one more `best-peer` anywhere as the door your team enters
-by: a laptop will do, with `BEST_PEER_GPU=none` and the runtime it has (`BEST_PEER_RUNTIME=fake` when it has none:
+**4. More than one machine.** Run a peer on each, and one more `windlet-node` anywhere as the door your team enters
+by: a laptop will do, with `WINDLET_NODE_GPU=none` and the runtime it has (`WINDLET_NODE_RUNTIME=fake` when it has none:
 its own device then serves nothing real, and the clouds are what the door is for), and
-`BEST_PEER_TRUST=<a's cert.pem>,<b's cert.pem>` when the machines serve their own certificates. The pool is made through that door, by the agent, from the manifest alone: the
+`WINDLET_NODE_TRUST=<a's cert.pem>,<b's cert.pem>` when the machines serve their own certificates. The pool is made through that door, by the agent, from the manifest alone: the
 person says "create a workspace called research, then configure a cloud called lab in it with the peers
 a=https://<machine a>:7777 and b=https://<machine b>:7777". The agent sends `create-workspace` at the root, reads
 the workspace's endpoint from `get-workspaces`, and sends `configure-cloud` there, with the credential it signed in
 with: a new sign-in is a new identity, and no member (through best-mcp 2.6.0 or later, the workspace is the connection
 `<name>/<workspace id>`). The door signs in to each
 machine as any agent would and logs the code for its owner: `to admit cloud lab of workspace ws-… on a, run on that
-machine: best-peer approve <code>`. Once admitted, the machine is `up` in the workspace's `get-clouds` and its
+machine: windlet-node approve <code>`. Once admitted, the machine is `up` in the workspace's `get-clouds` and its
 devices are in its `get-hardware-state` as `lab/a/gpu-0`; a deploy in the workspace names the cloud and goes to
 the peer with the room, every fact comes back on the workspace's stream with the cloud and the peer named, and a
 prompt in the workspace is placed on the peer that holds the deployment and answered on the same stream. A machine that stops answering is `PeerLost` on
 that stream, with every workload it held told as ended, and `PeerJoined` when it answers again. The same machine
 may serve a cloud of another workspace too; one cloud per workspace. Who else may use the pool is the owner's to
 say: `invite-member` with the identity their `get-workspaces` shows them, and they `accept-invitation`. A door
-started with `BEST_PEER_MEMBERS` set refuses to start and names these commands: the pool is configured through the
+started with `WINDLET_NODE_MEMBERS` set refuses to start and names these commands: the pool is configured through the
 door, not the process.
 
 **5. What the agent does from there.** Reads the hardware state (a card shows its memory, temperature, power,
@@ -191,30 +191,30 @@ the terminal output of the peer, whatever happened: the release notes say what i
 
 **6. Watch it.** `/metrics` on the same port says how the machine moves, for a collector to chart: each card's memory,
 utilisation, temperature and power, each workload's phase and prompts, the door's commands and events. Approve a key
-for it alone, `best-peer approve <code> --may metrics`, and give it to the collector: [Metrics](#metrics) says what it
+for it alone, `windlet-node approve <code> --may metrics`, and give it to the collector: [Metrics](#metrics) says what it
 reads and how a collector is set up.
 
 **7. Or join a door instead.** On Linux, a machine can be a member of a door that places work on peers, in place of
 serving a door of its own: it dials out to that door, so it needs no inbound port and joins from behind NAT too.
-It runs orders in Docker, as the Docker way above asks, and makes each order's disk through best-peer's disk helper
+It runs orders in Docker, as the Docker way above asks, and makes each order's disk through windlet-node's disk helper
 ([Run as a service with the disk helper](#run-as-a-service-with-the-disk-helper)); without the helper it takes no
 order that names a disk. Whoever reaches Docker's socket is root on the host, so a member that stays runs as the
-`best-peer` user under systemd, never as your login ([crates/member/README.md](crates/member/README.md#run-as-a-service));
+`windlet-node` user under systemd, never as your login ([crates/member/README.md](crates/member/README.md#run-as-a-service));
 the lines below are a first try from a shell whose user is in the `docker` group. That try makes no disk, since the
-helper answers the `best-peer` user alone, so it takes no order that names one; run as that user, it does. Register the
+helper answers the `windlet-node` user alone, so it takes no order that names one; run as that user, it does. Register the
 machine at the door, which shows its key once, then:
 
 ```bash
-export BEST_PEER_MEMBER_DOOR=https://<the door>
-export BEST_PEER_MEMBER_ACCOUNT=<your account id, as the door shows it>
-export BEST_PEER_MEMBER_NODE=<the machine's name, as you registered it>
-export BEST_PEER_MEMBER_NODE_KEY=<the key the door showed once>
-best-peer member
+export WINDLET_NODE_MEMBER_DOOR=https://<the door>
+export WINDLET_NODE_MEMBER_ACCOUNT=<your account id, as the door shows it>
+export WINDLET_NODE_MEMBER_NODE=<the machine's name, as you registered it>
+export WINDLET_NODE_MEMBER_NODE_KEY=<the key the door showed once>
+windlet-node member
 ```
 
-The terminal shows `best-peer-member is on the platform` with the bounds it runs under, then each order the door
+The terminal shows `windlet-node-member is on the platform` with the bounds it runs under, then each order the door
 places as it runs. A setting missing or wrong stops it at once, naming the setting (exit code 2); a key the door
-refuses stops it with exit code 3. `best-peer member --help` lists the settings; [crates/member/README.md](crates/member/README.md)
+refuses stops it with exit code 3. `windlet-node member --help` lists the settings; [crates/member/README.md](crates/member/README.md)
 has every one, what the member tells the door, and how to run it as a service.
 
 ## Layout
@@ -225,15 +225,15 @@ has every one, what the member tells the door, and how to run it as a service.
 | `crates/gpu` | The accelerator abstraction: a vendor-neutral snapshot of the host's devices (`Gpu`), each naming the compute APIs it offers (CUDA, ROCm, oneAPI, Metal, Vulkan, CPU) so a workload asks for an API and memory, never for a vendor. Ships the `Fake` tests run against. |
 | `crates/runtime` | The container runtime abstraction (`Runtime`): resolve a reference at its registry to one pinned by digest without pulling (`resolve`, `ImageRef::pinned`), an image the registry does not serve not found whatever the engine holds, so that pulling, running and removing by digest never touches a tag on the engine; whether the engine holds a digest under its repository however spelled (`holds`), the engine's answer alone, so a caller wanting the registry's answer resolves first, pinned references included; pull with progress, or held to limits on the engine's disk (`pull_bounded` with `PullLimits`: a bound on what the pull puts there, a floor on what it leaves free; `TooLarge` or `NoRoom` when passed, `RoomUnknown` for a floor where the room cannot be read); resolve and pull with a registry's credential (`resolve_with`, `pull_bounded_with` with a `RegistryToken`: a bearer token for one registry, named by its host, refused before anything is asked for an image of another registry, its token never shown; a runtime that cannot carry one refuses it rather than pull without); start with devices handed over by id and the ports published, name a container for its caller and find it by that name (the newest when several carry it) or say that the runtime cannot, stop, observe, follow what a container writes (out and error apart, from its first byte to its end), and what the engine does on its own told as events. Ships the `Fake`. |
 | `crates/engine` | The inference engine abstraction (`Engine`): which engines serve a model (Ollama, vLLM), what to run for each, how a served model is made ready, with progress, and how it is asked to answer a conversation. Ships the `Fake`. |
-| `crates/peer` | The `best-peer` binary: the door over the three abstractions, with the peer's own commands, queries and events, its state folded from the events it told; the workspaces it hosts, each a tenant door with its clouds of peers, folded from their own logs; `best-peer approve` and `best-peer revoke`, the operator's side of sign-in; and `best-peer hold` and `release`, the owner taking the machine back. |
+| `crates/peer` | The `windlet-node` binary: the door over the three abstractions, with the peer's own commands, queries and events, its state folded from the events it told; the workspaces it hosts, each a tenant door with its clouds of peers, folded from their own logs; `windlet-node approve` and `windlet-node revoke`, the operator's side of sign-in; and `windlet-node hold` and `release`, the owner taking the machine back. |
 | `crates/host` | The host itself as a device: a `Gpu` adapter reporting the CPU and system memory, so a peer with no accelerator serves the whole lifecycle. |
 | `crates/nvml` | The `Gpu` adapter for NVIDIA cards through NVML: memory, temperature, power, utilisation and the CUDA version, read live, and the processes on each card, so the peer tells its owner's use from its own; the peer refuses to start without the driver unless told the host has none. |
 | `crates/amdgpu` | The `Gpu` adapter for AMD cards through what the amdgpu driver publishes in sysfs: each card by its PCI address (`AMD-0000:03:00.0`), its name, memory, temperature, power and utilisation, read live, its energy where the driver counts it, and the host's ROCm release as its compute API. It lists no processes, so an AMD card is read as unused by its owner. Its reading of sysfs is tested against a recorded tree. |
 | `crates/docker` | The `Runtime` adapter over the Docker Engine API, which after a pull given up partway, once no pull of this peer is under way, and when its caller asks, runs an image prune filtered by a label no image has: it removes no image, and ends the leases that keep such a pull's bytes on an engine with containerd's image store for eight hours. A pull another client runs on that engine at that moment can fail. NVIDIA devices handed over through the container toolkit by their NVML UUID, an AMD card as `/dev/kfd` and its own render node with the groups that own them, by number, and the processes of its containers as the engine's `top` lists them. A reference is resolved through the engine's distribution endpoint, which asks the registry and pulls nothing; a credential travels in the resolve's and the pull's `X-Registry-Auth` as a registry token, which the engine sends that registry as a bearer token; one pinned by digest is held only when the image it finds lists that digest under its own repository, however spelled (`docker.io/`, `index.docker.io/`, `library/` and an implicit registry all match), which is the engine's answer alone, so a caller wanting the registry's answer resolves first, pinned references included; it is pulled with no tag made, and is removed as that reference alone, leaving any tag on the image. The peer itself still pulls by tag. A pull held to limits reads the room under the engine's root directory at its start, every half second and at its end, and is given up by dropping the engine's stream; an image it made past them is removed, a reference the engine held given back to the image it named, and an image the engine held before the pull and still holds is never held to the bound by its unpacked size, since none of it landed. An exited container is removed once its followers have read all it wrote, ten seconds at most, and the engine keeps at most two files of 10 MB of each container's output on the host. |
-| `crates/disk` | `best-peer-disk`, the helper that makes, releases and removes a job's disk for a peer that may not mount, run as root by systemd for one request at a time, and the client the Docker adapter asks it with (`with_disk_helper`). Its checks, the walk of a release and the client are unit-tested; its mounts are proven on a host by hand. |
+| `crates/disk` | `windlet-node-disk`, the helper that makes, releases and removes a job's disk for a peer that may not mount, run as root by systemd for one request at a time, and the client the Docker adapter asks it with (`with_disk_helper`). Its checks, the walk of a release and the client are unit-tested; its mounts are proven on a host by hand. |
 | `crates/native` | The `Runtime` adapter for engines already running on the host outside any container (an installed Ollama): a deploy binds to the engine's own port, with no image to pull; jobs need Docker. |
 | `crates/engine-http` | The `Engine` adapter over the engines' own HTTP APIs. |
-| `crates/member` | `best-peer member`: the peer as a member of a door that places work on it, by dialling out, with no inbound port. It holds the door's stream, reports the readings, runs each placement in the closed box and reports the facts, in the member contract its README defines. Linux only. Its tests run on fakes of the door and the runtime. Everything it tells the door, and every setting, is in [its README](crates/member/README.md). |
+| `crates/member` | `windlet-node member`: the peer as a member of a door that places work on it, by dialling out, with no inbound port. It holds the door's stream, reports the readings, runs each placement in the closed box and reports the facts, in the member contract its README defines. Linux only. Its tests run on fakes of the door and the runtime. Everything it tells the door, and every setting, is in [its README](crates/member/README.md). |
 
 The three adapters are thin and proven on a host by hand, with the proof on the slice's issue; they are never
 unit-tested and CI runs on the fakes. Accelerator adapters (NVML, ROCm) are separate crates too, and join the same way.
@@ -241,35 +241,35 @@ unit-tested and CI runs on the fakes. Accelerator adapters (NVML, ROCm) are sepa
 ## Run
 
 ```bash
-cargo run -p best-peer                        # on a host with the NVIDIA driver
-BEST_PEER_GPU=amdgpu cargo run -p best-peer   # on a host with AMD cards and ROCm
-BEST_PEER_GPU=none cargo run -p best-peer     # on any other machine: the CPU is the one device
+cargo run -p windlet-node                        # on a host with the NVIDIA driver
+WINDLET_NODE_GPU=amdgpu cargo run -p windlet-node   # on a host with AMD cards and ROCm
+WINDLET_NODE_GPU=none cargo run -p windlet-node     # on any other machine: the CPU is the one device
 curl http://127.0.0.1:7777/.well-known/best
 npx -y @behavioralstate/best-validate http://127.0.0.1:7777
 ```
 
-Or take a [release](https://github.com/behavioralstate/best-peer/releases), as in [Try it on your machine](#try-it-on-your-machine),
+Or take a [release](https://github.com/windlet-io/Windlet.Node/releases), as in [Try it on your machine](#try-it-on-your-machine),
 with `install.sh` or `install.ps1` or by hand: one binary per machine (Linux x86_64 on glibc 2.35 or newer; Windows
-x86_64; macOS Apple silicon), with `SHA256SUMS` signed by best-peer's release key (`SHA256SUMS.sig`, checked by
+x86_64; macOS Apple silicon), with `SHA256SUMS` signed by windlet-node's release key (`SHA256SUMS.sig`, checked by
 `install-member.sh`) and a build provenance attestation
-(`gh attestation verify <archive> --repo behavioralstate/best-peer`).
-`best-peer --version` says which it is; `best-peer --help` lists the commands, and `--help` after any of them
-(`best-peer approve --help`, `best-peer hold --help`) says what it takes.
-`best-peer member`, on Linux, runs the peer as a member of a door instead of serving one (step 7 of
-[Try it on your machine](#try-it-on-your-machine)); its settings are its own, `BEST_PEER_MEMBER_*`, in
+(`gh attestation verify <archive> --repo windlet-io/Windlet.Node`).
+`windlet-node --version` says which it is; `windlet-node --help` lists the commands, and `--help` after any of them
+(`windlet-node approve --help`, `windlet-node hold --help`) says what it takes.
+`windlet-node member`, on Linux, runs the peer as a member of a door instead of serving one (step 7 of
+[Try it on your machine](#try-it-on-your-machine)); its settings are its own, `WINDLET_NODE_MEMBER_*`, in
 [crates/member/README.md](crates/member/README.md).
 
-`BEST_PEER_LISTEN` (default `127.0.0.1:7777`) is where it listens; `BEST_PEER_ENDPOINT` is the consumer-facing base URL
+`WINDLET_NODE_LISTEN` (default `127.0.0.1:7777`) is where it listens; `WINDLET_NODE_ENDPOINT` is the consumer-facing base URL
 the manifest advertises, required when the peer listens on every interface. An `http://` endpoint is served only
 when both the listen address and the endpoint's host are loopback (`127.0.0.0/8`, `::1`, `localhost`); otherwise the
-peer refuses to start, naming which is off, unless `BEST_PEER_CLEARTEXT=vpn` says a VPN already encrypts every hop to
+peer refuses to start, naming which is off, unless `WINDLET_NODE_CLEARTEXT=vpn` says a VPN already encrypts every hop to
 and from it, which also lets its clouds reach members over `http://`. An `https://` endpoint is served by the
-peer itself, with rustls: `BEST_PEER_TLS_CERT` and `BEST_PEER_TLS_KEY` name the operator's certificate chain and
+peer itself, with rustls: `WINDLET_NODE_TLS_CERT` and `WINDLET_NODE_TLS_KEY` name the operator's certificate chain and
 private key (PEM files, checked for nothing beyond loading); without them the peer makes a certificate at first
 start, `tls/cert.pem` under its data folder, named at start for clients to pin, and made again when the endpoint's
-host changes or fewer than thirty days of it remain, which the start-up line says. `BEST_PEER_DATA` (default
-`~/.best-peer`) holds the event log, the credentials as hashes, the admin token, that certificate, and the record of
-where the door is that `best-peer approve` reads, so it reaches the peer over the same TLS, pinned to that
+host changes or fewer than thirty days of it remain, which the start-up line says. `WINDLET_NODE_DATA` (default
+`~/.windlet-node`) holds the event log, the credentials as hashes, the admin token, that certificate, and the record of
+where the door is that `windlet-node approve` reads, so it reaches the peer over the same TLS, pinned to that
 certificate and no other. The event log is a file per UTC day, `events/2026-10-19.jsonl`, so a day can be copied,
 kept or removed on its own; an event goes to the day of its own time, or to the file being written when that time
 is older, so the files in name order are the log in its order. An `events.jsonl` left by an older peer is read before
@@ -284,8 +284,8 @@ path as it arrived (never the query string), the status, the holder when a crede
 and how long the answer took. The key is never in it. A request the client gave up on before its answer is a line
 too, `request abandoned` with the status `-`; an event stream's line is written when it opens, and its `ms` is the
 time to the headers, not how long it stayed open. The log is loud by design: an agent's polls, a cloud's ticks and
-every stream reconnect are lines. The lines are under the target `best_peer_door::router`, so
-`RUST_LOG=info,best_peer_door::router=warn` quiets them and keeps everything else. The peer writes its log to
+every stream reconnect are lines. The lines are under the target `windlet_node_door::router`, so
+`RUST_LOG=info,windlet_node_door::router=warn` quiets them and keeps everything else. The peer writes its log to
 stderr and keeps no file of its own: the record lasts as long as whatever runs the peer keeps stderr (journald under
 systemd, by its own size and age limits), so an operator who counts on it as an audit trail sets that retention.
 
@@ -312,10 +312,10 @@ peers and their state; `deploy-model`, `run-job` and `pull-image` take the `clou
 are placed by the peer's own rule across its members and sent there as the cloud's command; what a member tells
 comes back on the workspace's stream under the caller's correlation id with `cloud` and `peer` named; a prompt is
 placed on the member that holds the deployment, as the cloud's own command there, and its answer relayed the same
-way. `BEST_PEER_TRUST` lists PEM files to trust beyond the public roots, for members serving their own
+way. `WINDLET_NODE_TRUST` lists PEM files to trust beyond the public roots, for members serving their own
 certificates. A member named by an `http://` endpoint off loopback is refused at `configure-cloud`
 (`CLEARTEXT_MEMBER`), and nothing is sent to one, since the cloud's credential would travel in the clear, unless this
-door's operator set `BEST_PEER_CLEARTEXT=vpn`. A cloud recorded with such a member before (under an older peer, or
+door's operator set `WINDLET_NODE_CLEARTEXT=vpn`. A cloud recorded with such a member before (under an older peer, or
 while `vpn` was set) stops the peer at start, naming the workspace, the cloud, the peer and its endpoint, and how to
 name it by `https://` instead. Every thirty seconds each cloud squares its state with its members: one that does not answer within
 fifteen seconds is told as `PeerLost`, with its workloads told as ended and its commands in flight failed;
@@ -326,7 +326,7 @@ listens again for every workload and order it had sent, so a job that ends while
 told with its exit code, not as lost. A credential's share is counted across the whole door: its workloads at the
 root and in every workspace together, orders that wait included.
 
-`BEST_PEER_GPU` (default `nvml`) is how the peer sees the hardware: through the NVIDIA driver's own library, every
+`WINDLET_NODE_GPU` (default `nvml`) is how the peer sees the hardware: through the NVIDIA driver's own library, every
 card with its memory, temperature, power, utilisation and the CUDA version the driver offers, read live at every
 query, and the host CPU with the system memory listed after the cards; a host without the driver is refused at
 start, with the fix. `amdgpu` reads the AMD cards the amdgpu driver runs, from sysfs: each card's name, memory,
@@ -336,13 +336,13 @@ fix. A job handed an AMD card gets `/dev/kfd` and that card's render node, and j
 `none` says this host has no accelerator, and the CPU is the one device.
 
 The container engine is Docker on the same host, reached through its socket or named pipe; the peer refuses to start
-without it unless `BEST_PEER_RUNTIME` says otherwise: `native` deploys to an engine already running on the host
+without it unless `WINDLET_NODE_RUNTIME` says otherwise: `native` deploys to an engine already running on the host
 outside any container (an installed Ollama; no jobs and no images), `fake` serves the whole surface against the
 in-memory fakes (what CI runs).
 A job's disk, for its inputs and outputs, is a file system of its own on a loop device, capped at its size and
 allocated whole when it is made (16 MiB at least), under `disks/` in the data folder. The peer makes it where Docker
 runs on Linux and it can mount one: run as root, or with the capability to mount and the loop devices. A peer run
-as a user of its own instead names the disk helper's socket, `BEST_PEER_DISK_HELPER=/run/best-peer-disk.sock`
+as a user of its own instead names the disk helper's socket, `WINDLET_NODE_DISK_HELPER=/run/windlet-node-disk.sock`
 ([Run as a service with the disk helper](#run-as-a-service-with-the-disk-helper)): the helper makes, releases and
 removes each disk in its own directory, which it names to the peer at start, and the peer never mounts. A peer that
 can do neither says so at start and makes none, so anywhere else a job with inputs or outputs is refused (`NO_DISK`)
@@ -357,36 +357,36 @@ refused (`NO_DISK_ROOM`, with the bound as `most_bytes`). Nothing is free while 
 promised to orders admitted, each counted once, as the helper counts them, so an order waits for a disk to go rather
 than fail. At
 start the peer removes every disk there that no running job has, such as one whose job ended while it was down. Its inputs are fetched and its outputs sent over `https://`
-only; `BEST_PEER_STORE_CLEARTEXT=loopback` also allows a store on this machine's loopback over `http://`, for a test
+only; `WINDLET_NODE_STORE_CLEARTEXT=loopback` also allows a store on this machine's loopback over `http://`, for a test
 or a developer's own store, on the cloud's door and on its members alike, and the images a prompt shows its model from
 an address on this machine's loopback, such as a robot's door beside the peer ([The data path](#the-data-path)).
 A deploy or a job pulls an image named by tag each time, since a tag may have moved, as before; one pinned by digest
 (`name@sha256:...`, handed to Docker whole) names one image for good and is pulled only when Docker does not hold it:
 Docker holds it when it keeps that digest under that name, as a pull by tag or by digest of that repository records it,
 and not for an image loaded by hand, which records no digest, nor for the digest under another name.
-`BEST_PEER_PULL=missing` pulls any image only when Docker does not hold it: for a host with no way to a registry,
+`WINDLET_NODE_PULL=missing` pulls any image only when Docker does not hold it: for a host with no way to a registry,
 whose images were put there by hand, a held image then runs as it is and is refreshed only by `pull-image`, which
 always pulls. Either way a credential may run any image Docker holds, the operator's own and locally built ones
 included, by naming it: a host shared with a tenant keeps in Docker only the images it would let that tenant run.
 The engines' images are pinned: `ollama/ollama:0.40.6` (`0.40.6-rocm` on ROCm) and `vllm/vllm-openai:v0.32.0`, so a
 new release upstream changes no deploy until a host has proven it. vLLM's needs an NVIDIA driver that offers CUDA 13
 (580 or newer; `get-hardware-state` says what the driver offers): on an older one its container is refused at start,
-and `DeploymentFailed` says to update the driver or name another build; `BEST_PEER_OLLAMA_IMAGE` and `BEST_PEER_VLLM_IMAGE`
-name others, or a mirror. `BEST_PEER_READY_SECONDS` (default 900) is how long an engine may take to answer after its
-container started, `BEST_PEER_LOAD_SECONDS` (default 3600) how long a model may take to load, and a prompt is given
+and `DeploymentFailed` says to update the driver or name another build; `WINDLET_NODE_OLLAMA_IMAGE` and `WINDLET_NODE_VLLM_IMAGE`
+name others, or a mirror. `WINDLET_NODE_READY_SECONDS` (default 900) is how long an engine may take to answer after its
+container started, `WINDLET_NODE_LOAD_SECONDS` (default 3600) how long a model may take to load, and a prompt is given
 ten minutes to be answered. A pull from Ollama's registry that says nothing for five minutes while the engine does not
 have the model (longer while it checks a large model's digests) fails the deploy as stalled, and one whose stream
 breaks, or that the engine gives up on, is resumed, twice at most, so a deploy never waits the whole load on a pull
-that stopped. `BEST_PEER_ENGINE_HOST` (default `127.0.0.1`) is where the peer
+that stopped. `WINDLET_NODE_ENGINE_HOST` (default `127.0.0.1`) is where the peer
 itself reaches the engines' ports, which are bound there and nowhere else whatever the door listens on: on loopback
 when the container engine is on this host, on that host's interfaces when it is elsewhere, so a container engine
 on another host sits on a network you trust. The peer alone reaches them: a prompt is a command on the door, and
 the peer carries it to the engine. Prompts are answered sixteen at a time per peer; the rest wait their turn,
 accepted, in order. How many deployments and jobs a key runs at once is set when it is approved
-(`--deployments`, `--jobs`); a peer started with the old `BEST_PEER_DEPLOYMENTS_PER_HOLDER` or
-`BEST_PEER_JOBS_PER_HOLDER` refuses to start and says so. `BEST_PEER_COMMANDS_PER_MINUTE` (default 60) is how many
+(`--deployments`, `--jobs`); a peer started with the old `WINDLET_NODE_DEPLOYMENTS_PER_HOLDER` or
+`WINDLET_NODE_JOBS_PER_HOLDER` refuses to start and says so. `WINDLET_NODE_COMMANDS_PER_MINUTE` (default 60) is how many
 new commands one credential with a share may send in any sixty seconds across the door, and
-`BEST_PEER_STREAMS_PER_CREDENTIAL` (default 4) how many event streams it may hold open; a number below 1 is refused at start.
+`WINDLET_NODE_STREAMS_PER_CREDENTIAL` (default 4) how many event streams it may hold open; a number below 1 is refused at start.
 
 A container runs confined: no capabilities, no new privileges, a ceiling on tasks (every thread counts as one), the
 NVIDIA driver's compute and utility capabilities alone when it is handed an NVIDIA card, whatever its image asks, `/dev/kfd` and that card's render node alone when it is handed an AMD card, and a small init as its first process, which reaps what the image leaves behind and passes a stop on to it. The job of a
@@ -399,10 +399,10 @@ those volumes and a job's disk are where it may write. No container dumps a core
 host's own core handler would write outside it, and each is given by name the seccomp profile and AppArmor's
 `docker-default` the engine has, as its `info` says them. The owner's own jobs, from a credential with no share, keep the network, a writable
 filesystem and the host's memory, as before, and run as their image's own user, root for most, which a writable
-filesystem needs; so do a tenant's whose approver said `best-peer approve --open-jobs`,
+filesystem needs; so do a tenant's whose approver said `windlet-node approve --open-jobs`,
 which only the approver can say, never the credential or the job. `JobStarted` says `boxed`.
-`BEST_PEER_JOB_MEMORY` (default `4G`) is the box's host memory ceiling and `BEST_PEER_JOB_PIDS` (default 4096) every
-job's task ceiling, `BEST_PEER_ENGINE_MEMORY` (default none) and `BEST_PEER_ENGINE_PIDS` (default 4096) an
+`WINDLET_NODE_JOB_MEMORY` (default `4G`) is the box's host memory ceiling and `WINDLET_NODE_JOB_PIDS` (default 4096) every
+job's task ceiling, `WINDLET_NODE_ENGINE_MEMORY` (default none) and `WINDLET_NODE_ENGINE_PIDS` (default 4096) an
 engine's; `none` is no ceiling, and a memory ceiling under the 6M a container starts with is refused at start. Host
 memory is not device memory: a boxed job that reaches its ceiling ends in `JobFailed` naming it, whatever
 `memory_bytes` it asked for. The engines keep their network, which they need to pull models, and a writable
@@ -411,7 +411,7 @@ workspace's cloud, a job runs on the member as the cloud's credential: boxed whe
 cloud with a share and did not open its jobs.
 
 What stands between a workload and the host is a property of each device, and `get-hardware-state` says it as
-`isolation`, weakest first: `process` for an engine installed on the host (`BEST_PEER_RUNTIME=native`), `container`
+`isolation`, weakest first: `process` for an engine installed on the host (`WINDLET_NODE_RUNTIME=native`), `container`
 for the confinement above, and `user-namespace` when the container engine also maps its users to unprivileged ones on
 the host, which Docker run rootless or with `userns-remap` does, so root in a container is nobody outside it; the peer
 reads it from the engine's own `info`, and the user namespace is the operator's to set up there. `vm`, a virtual
@@ -424,27 +424,27 @@ for a device that offers it.
 A device takes new work only while its owner is not using it, and `get-hardware-state` says so as `availability`:
 `free`, or `busy` with `until` where the peer knows when it frees and `reason` where the owner gave one. The peer
 reads each card's processes through the driver every five seconds, the peer's own containers set aside by the
-container engine's `top`: processes not the peer's that hold more than `BEST_PEER_BUSY_MEMORY` (default `2G`) of the
-card or more than `BEST_PEER_BUSY_UTILISATION` percent (default 30) of its compute for `BEST_PEER_BUSY_AFTER` (default
-`30s`) make it busy, and `BEST_PEER_FREE_AFTER` (default `5m`) under both frees it; the start-up line says them.
-`BEST_PEER_BUSY=off` turns this off, for a server that runs another GPU service of its own; the other four are
+container engine's `top`: processes not the peer's that hold more than `WINDLET_NODE_BUSY_MEMORY` (default `2G`) of the
+card or more than `WINDLET_NODE_BUSY_UTILISATION` percent (default 30) of its compute for `WINDLET_NODE_BUSY_AFTER` (default
+`30s`) make it busy, and `WINDLET_NODE_FREE_AFTER` (default `5m`) under both frees it; the start-up line says them.
+`WINDLET_NODE_BUSY=off` turns this off, for a server that runs another GPU service of its own; the other four are
 still checked at start. An engine installed on the
-host (`BEST_PEER_RUNTIME=native`) cannot name its processes, so a card it serves on is not read while it does. The
+host (`WINDLET_NODE_RUNTIME=native`) cannot name its processes, so a card it serves on is not read while it does. The
 owner's use is never an event: the log would otherwise become a dated record of when the owner sits at their own
-machine. `best-peer hold` and `best-peer release` are the owner's own act, with the admin token as `approve` and
+machine. `windlet-node hold` and `windlet-node release` are the owner's own act, with the admin token as `approve` and
 `revoke` take it, told as `DeviceHeldV1` and `DeviceReleasedV1`, which only a credential approved for all reads on the
 stream. A busy device is refused at ingest with `DEVICE_BUSY` (`until` and `reason` in the details where known); a
 `run-job` with `queue_seconds` waits for it; a cloud places on another member, a size on its menu is not
 `available_now` while every device that meets it is busy, and an order whose job a member's `hold --now` stopped
 waits again, once, as for a member lost.
 
-`BEST_PEER_MODEL_STORE` names a store of models beside the registry: Ollama's library (`blobs/` and `manifests/`,
+`WINDLET_NODE_MODEL_STORE` names a store of models beside the registry: Ollama's library (`blobs/` and `manifests/`,
 what `OLLAMA_MODELS` holds after an `ollama pull`). A deploy on Ollama of a model the store holds is served from it,
 the store mounted read-only at `/models`, and pulls nothing; a model the store lacks is pulled from the registry as
 before. The peer looks for the model's manifest in the store itself before it starts the engine, so the store is a
 directory at the same path for the peer and the container engine, which it is when they share a host; one the peer
 cannot read refuses the start. vLLM is not served from a store: it pulls as before. A store is for containers: with
-`BEST_PEER_RUNTIME=native` or `fake` the peer refuses to start. An embedding model cannot be deployed from it, since
+`WINDLET_NODE_RUNTIME=native` or `fake` the peer refuses to start. An embedding model cannot be deployed from it, since
 a deployment answers conversations. A tenant told that a model failed reads of "the operator's model store", never
 its path.
 
@@ -452,23 +452,23 @@ its path.
 
 A peer run as a user of its own under systemd, hardened (`NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome`,
 `PrivateTmp`), can never mount a disk the engine sees: `mount(8)` refuses any user but root, and the unit's own
-namespace keeps what it mounts from dockerd. `best-peer-disk` mounts in its place. It is in the Linux archive beside
-`best-peer`, with its two units: `best-peer-disk.socket` listens on `/run/best-peer-disk.sock`, `root` and the
-peer's group, `0660`; for each connection systemd runs `best-peer-disk@.service` as root, which answers one request
+namespace keeps what it mounts from dockerd. `windlet-node-disk` mounts in its place. It is in the Linux archive beside
+`windlet-node`, with its two units: `windlet-node-disk.socket` listens on `/run/windlet-node-disk.sock`, `root` and the
+peer's group, `0660`; for each connection systemd runs `windlet-node-disk@.service` as root, which answers one request
 and exits, so nothing of it stays running. Install it:
 
 ```bash
-sudo install -m 0755 best-peer-disk /usr/local/bin/best-peer-disk
-sudo install -m 0644 best-peer-disk.socket best-peer-disk@.service /etc/systemd/system/
+sudo install -m 0755 windlet-node-disk /usr/local/bin/windlet-node-disk
+sudo install -m 0644 windlet-node-disk.socket windlet-node-disk@.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now best-peer-disk.socket
+sudo systemctl enable --now windlet-node-disk.socket
 ```
 
-The units name the peer's user and group `best-peer`; a peer run as another changes `SocketGroup=` in the socket
+The units name the peer's user and group `windlet-node`; a peer run as another changes `SocketGroup=` in the socket
 and `--peer-user` in the service to its own, by an override (`systemctl edit`) or in the files. The helper answers
 that user alone, by its uid and its primary group, and gives it what it releases. What else the service names:
 
-- `--dir /var/lib/best-peer-disk`: where the disks are made, root's and the peer's group's, `0750`, and so is each
+- `--dir /var/lib/windlet-node-disk`: where the disks are made, root's and the peer's group's, `0750`, and so is each
   disk's root: no other user on the host reaches a job's inputs or outputs, and the job reaches its `/in` and `/out`
   through its binds alone. Its `work/` is never packed or released. The helper makes the directory so when it is not there, closes it so when it is, and
   refuses one that is a link, is not root's, or that another may write. It must not lie under
@@ -486,7 +486,7 @@ all: any of them (`PrivateNetwork`, `ProtectSystem`, `ProtectHome`, `PrivateTmp`
 and their kind) gives it a mount namespace of its own, whose mounts are slaves dockerd never sees. Keep it so when
 overriding the unit.
 
-The peer then needs one setting, `BEST_PEER_DISK_HELPER=/run/best-peer-disk.sock`, and runs under all the hardening
+The peer then needs one setting, `WINDLET_NODE_DISK_HELPER=/run/windlet-node-disk.sock`, and runs under all the hardening
 above. At start it asks the helper for its disks, which also names the helper's directory, and reads that directory
 for where each disk is and the room there; a helper that does not answer leaves it making no disk, as its log says.
 The peer's user is in the `docker` group, which reaches the host as root: the helper takes away the peer's own
@@ -508,27 +508,27 @@ collector holds: it reads every holder's workloads, with their holder ids, and t
 nothing else: every other path refuses it, commands, queries and events alike, so a key that leaks from a
 collector's configuration opens nothing more. `metrics` stands alone: an approval that names it beside another
 scope is refused, since a key that could act would read more of the others here than it may anywhere else. The door's counts leave out what no key reads at the root, who made a
-workspace and who joined one. The series, every one named `best_peer_…` in base units:
+workspace and who joined one. The series, every one named `windlet_node_…` in base units:
 
 | Series | Labels | What |
 |---|---|---|
-| `best_peer_info` | `version`, `driver` | The peer |
-| `best_peer_hardware_readable` | | Whether the driver answered this scrape (0: the device series are absent) |
-| `best_peer_device_info` | `device`, `vendor`, `api`, `name`, `apis`, `slicing` | What each device is |
-| `best_peer_device_memory_total_bytes`, `…_free_bytes` | `device`, `vendor`, `api` | Device memory, free as the driver reports it |
-| `best_peer_device_memory_promised_bytes` | `device`, `vendor`, `api` | Memory promised to every holder's workloads there (all or metrics keys) |
-| `best_peer_device_utilisation_ratio`, `…_temperature_celsius`, `…_power_watts` | `device`, `vendor`, `api` | Where the driver reports them; a MIG instance has none of its own |
-| `best_peer_device_energy_joules_total` | `device`, `vendor`, `api` | Energy used since the driver loaded, where it says: what a stretch used is the difference, which sampled power misses |
-| `best_peer_disk_free_bytes`, `…_total_bytes` | | The room for jobs' disks free now, where the peer makes them; and the largest disk one job may be given there, the file system less what is kept free, held to the disk helper's `--most-bytes`, so the free room may exceed it |
-| `best_peer_deployment_info`, `best_peer_job_info` | the workload, `device`, `holder` (and `model`, `engine`) | What each workload is, while it lives |
-| `best_peer_deployment_phase`, `best_peer_job_phase` | the workload, `phase` | Each workload's phases as a set, 1 for the one it is in and 0 for the others; gone when it ends |
-| `best_peer_deployment_memory_promised_bytes`, `best_peer_job_memory_promised_bytes` | the workload, `device`, `holder` | Device memory promised to it |
-| `best_peer_prompts_total`, `best_peer_prompt_tokens_total` | `deployment`, `outcome` or `kind` | A deployment's prompts answered and failed, and the tokens the engine counted, while it lives; a prompt that found its deployment gone is a `PromptFailed` in `best_peer_events_total`, not here |
-| `best_peer_orders_waiting` | | The queue's waiting orders, as the scraping key reads them |
-| `best_peer_commands_accepted_total`, `best_peer_commands_refused_total` | `command` (and `code`) | Commands accepted and refused at the door since it started (all or metrics keys) |
-| `best_peer_events_total`, `best_peer_event_streams` | `event` | Facts told since the log began, by type, placements and failures among them; streams open now (all or metrics keys) |
+| `windlet_node_info` | `version`, `driver` | The peer |
+| `windlet_node_hardware_readable` | | Whether the driver answered this scrape (0: the device series are absent) |
+| `windlet_node_device_info` | `device`, `vendor`, `api`, `name`, `apis`, `slicing` | What each device is |
+| `windlet_node_device_memory_total_bytes`, `…_free_bytes` | `device`, `vendor`, `api` | Device memory, free as the driver reports it |
+| `windlet_node_device_memory_promised_bytes` | `device`, `vendor`, `api` | Memory promised to every holder's workloads there (all or metrics keys) |
+| `windlet_node_device_utilisation_ratio`, `…_temperature_celsius`, `…_power_watts` | `device`, `vendor`, `api` | Where the driver reports them; a MIG instance has none of its own |
+| `windlet_node_device_energy_joules_total` | `device`, `vendor`, `api` | Energy used since the driver loaded, where it says: what a stretch used is the difference, which sampled power misses |
+| `windlet_node_disk_free_bytes`, `…_total_bytes` | | The room for jobs' disks free now, where the peer makes them; and the largest disk one job may be given there, the file system less what is kept free, held to the disk helper's `--most-bytes`, so the free room may exceed it |
+| `windlet_node_deployment_info`, `windlet_node_job_info` | the workload, `device`, `holder` (and `model`, `engine`) | What each workload is, while it lives |
+| `windlet_node_deployment_phase`, `windlet_node_job_phase` | the workload, `phase` | Each workload's phases as a set, 1 for the one it is in and 0 for the others; gone when it ends |
+| `windlet_node_deployment_memory_promised_bytes`, `windlet_node_job_memory_promised_bytes` | the workload, `device`, `holder` | Device memory promised to it |
+| `windlet_node_prompts_total`, `windlet_node_prompt_tokens_total` | `deployment`, `outcome` or `kind` | A deployment's prompts answered and failed, and the tokens the engine counted, while it lives; a prompt that found its deployment gone is a `PromptFailed` in `windlet_node_events_total`, not here |
+| `windlet_node_orders_waiting` | | The queue's waiting orders, as the scraping key reads them |
+| `windlet_node_commands_accepted_total`, `windlet_node_commands_refused_total` | `command` (and `code`) | Commands accepted and refused at the door since it started (all or metrics keys) |
+| `windlet_node_events_total`, `windlet_node_event_streams` | `event` | Facts told since the log began, by type, placements and failures among them; streams open now (all or metrics keys) |
 
-The host's CPU is a device too (`api="cpu"`): `sum(best_peer_device_memory_total_bytes{api!="cpu"})` is the
+The host's CPU is a device too (`api="cpu"`): `sum(windlet_node_device_memory_total_bytes{api!="cpu"})` is the
 accelerators' memory. Where the peer sits, its workspace and its cloud, is not a label on its own series, since one machine
 may serve the clouds of several workspaces: the collector adds what it knows of the target, or the cloud door does.
 A door that hosts workspaces serves its clouds' members' series beside its own, each labelled `workspace`, `cloud`
@@ -544,10 +544,10 @@ file only the collector reads and the certificate the peer made named for it:
 
 ```yaml
 scrape_configs:
-  - job_name: best-peer
+  - job_name: windlet-node
     scheme: https
-    authorization: { credentials_file: /etc/prometheus/best-peer.key }
-    tls_config: { ca_file: /etc/prometheus/best-peer-cert.pem }
+    authorization: { credentials_file: /etc/prometheus/windlet-node.key }
+    tls_config: { ca_file: /etc/prometheus/windlet-node-cert.pem }
     static_configs: [{ targets: ["gpu-host.example:7777"], labels: { cloud: lab } }]
 ```
 
@@ -726,7 +726,7 @@ correlations and by nobody else (behavioralstate/spec#53), and kept until the ho
 A turn may show the model images, four at most in one prompt, for a model that reads them (behavioralstate/spec#266).
 A turn names each by its address and the SHA-256 of its bytes, `images: [{ "url", "sha256" }]`, never the bytes, which
 would not fit a command and should not be in a log: the peer fetches the image under the rule a job's inputs follow
-(https, or plain http on its own loopback where `BEST_PEER_STORE_CLEARTEXT=loopback` allows it, no redirect followed),
+(https, or plain http on its own loopback where `WINDLET_NODE_STORE_CLEARTEXT=loopback` allows it, no redirect followed),
 checks the digest, and shows it to the engine as a JPEG or a PNG of at most 8 MiB. An address that rule refuses is
 refused at ingest, naming the field; on a workspace's door, plain http on loopback is the member's to allow, since its
 loopback is its own, and a member that refuses it is told as `PromptFailed` naming the images. An image the peer cannot fetch, or whose bytes are not the ones named, is
@@ -786,7 +786,7 @@ Every command of this peer follows one pattern, and nothing else is needed to dr
    progress or outcome, and nothing to poll.
 
 A credential with a share holds 4 event streams open at once at most, counted across the door and every workspace
-on it (`BEST_PEER_STREAMS_PER_CREDENTIAL`); opening a fifth ends its oldest, which reads to its client as a stream
+on it (`WINDLET_NODE_STREAMS_PER_CREDENTIAL`); opening a fifth ends its oldest, which reads to its client as a stream
 that closed, so it reconnects with `Last-Event-ID` and misses nothing. Nothing is refused: a client whose connection
 died without a close (a dropped Wi-Fi, a laptop asleep) still holds its stream until the door's writes to it fail,
 which can take minutes, and its reconnect takes the ghost's place instead of meeting it. Reconnecting costs the
@@ -794,7 +794,7 @@ replay since its last id. One stream without `correlationId` follows everything 
 holds one stream on each member. A credential without a share, the owner's, is not counted.
 
 A credential approved with a share (`--memory`), the tenant's kind, sends 60 new commands in any sixty seconds at
-most, counted across the door and every workspace on it (`BEST_PEER_COMMANDS_PER_MINUTE`): the one past that is
+most, counted across the door and every workspace on it (`WINDLET_NODE_COMMANDS_PER_MINUTE`): the one past that is
 refused with `TOO_MANY_COMMANDS`, 429 and `Retry-After`, and was not accepted. A credential without a share, the
 owner's own, is not paced, so an evaluation or a batch of prompts runs as fast as the peer answers. A retry of an
 accepted command is answered as it was and is not counted, nor is a command refused before it is whole or by its
@@ -817,7 +817,7 @@ Who may use a peer is decided by whoever controls the machine it runs on, as wit
 no identity provider. The page the person opens shows the code and says what to do; on the peer's machine:
 
 ```bash
-best-peer approve ABCD-EFGH
+windlet-node approve ABCD-EFGH
 ```
 
 That presents the machine's admin token, which only its owner can read, and the agent's next poll gets its credential:
@@ -835,11 +835,11 @@ joined any workspace still uses the machine's own surface at the root.
 **What a credential may do** is set at the approval and travels with the key. The manifest's authentication block
 lists the scopes: `deploy` (pull-image, deploy-model, undeploy-model), `jobs` (run-job, stop-job), `prompt`
 (prompt), `workspaces` (create-workspace) and `metrics` (reading the whole door's [metrics](#metrics), and nothing else); `all` is every scope and every holder's workloads, and what a key approved with nothing said is, so the owner's own box changes
-nothing. Reading is every key's but a metrics key's: the hardware state, and its own workloads and events. `best-peer approve <code>
+nothing. Reading is every key's but a metrics key's: the hardware state, and its own workloads and events. `windlet-node approve <code>
 --may deploy` grants scopes; `--memory 40G` sets the most device memory the key's workloads may hold together,
 counted across its deployments, jobs and commands admitted but not yet started; `--expires 8h` ends the key after
 that long (`8h`, `30m`, `2d`, or seconds; 366 days at most, and 8 hours at most for a session credential, which an
-agent asks for when it cannot keep a secret: more is refused, never cut). `best-peer revoke <name>` takes a key back
+agent asks for when it cannot keep a secret: more is refused, never cut). `windlet-node revoke <name>` takes a key back
 at once, by the connection name the agent signed in under or the holder id the events show, with the peer running
 and the same admin token; an agent takes back its own with the `revoke-agent` command, sent under it. Either way the
 key opens nothing from then on, on this door and every workspace door here, and an event stream open under it ends
@@ -848,7 +848,7 @@ its orders that wait end before they start, its jobs are stopped and its deploym
 that its credential was taken back, and one that was starting or queuing meanwhile is ended as soon as it is told.
 One the container engine does not stop is named in what `revoke` prints and tried again until it stops, across a
 restart too: the credential's line on disk says its work ended with it. Orders on a
-workspace's cloud are the cloud's and are not ended by it. `best-peer revoke <name> --keep-running` leaves the work as
+workspace's cloud are the cloud's and are not ended by it. `windlet-node revoke <name> --keep-running` leaves the work as
 it is. A key that runs out, or one the agent gave back
 itself, leaves its work running, as an agent that ends its session after ordering a long run expects; what it left is
 the owner's to end. A revoke the
@@ -877,4 +877,4 @@ still be placed on the CPU device, within its share. In a workspace the rule hol
 member's owner who approved the cloud with `--accelerators-only` holds every tenant of the cloud to that member's
 accelerators. Another sign-in is another holder, as the spec has it: what a key that expired or was
 replaced left running is the owner's to end with a key approved for all. The spec has no per-command scope field,
-so the requirement is in the description text: it is best-peer's own.
+so the requirement is in the description text: it is windlet-node's own.

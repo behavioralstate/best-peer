@@ -1,5 +1,5 @@
 [package]
-name = "best-peer-disk"
+name = "windlet-node-disk"
 description = "The helper that makes, releases and removes a job's disk for a peer that may not mount, socket-activated by systemd and run as root for one request; and the client the Docker runtime asks it with. Its checks, the release's walk and the client are unit-tested; its mounts are proven on a host by hand."
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "best-peer-disk"
+name = "windlet-node-disk"
 path = "src/main.rs"
 
 [dependencies]

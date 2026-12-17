@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use best_peer_engine::{Answer, Engine, EngineError, Kind, Message, Options, Progress, Source};
+use windlet_node_engine::{Answer, Engine, EngineError, Kind, Message, Options, Progress, Source};
 
 #[derive(Clone)]
 pub struct HttpEngine {
@@ -863,7 +863,7 @@ mod tests {
 
     #[test]
     fn a_turn_with_images_is_its_text_then_each_image_as_a_data_url_and_one_without_is_its_text() {
-        let image = best_peer_engine::Image {
+        let image = windlet_node_engine::Image {
             media_type: "image/jpeg".into(),
             bytes: vec![0xff, 0xd8, 0xff],
         };

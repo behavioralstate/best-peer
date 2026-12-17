@@ -36,33 +36,33 @@ pub fn own_key(data: &Path, node: &str) -> Result<Key, String> {
             None => own_key(data, node),
         },
         Err(e) => Err(format!(
-            "BEST_PEER_MEMBER_DATA: the node's key {} cannot be read: {e}",
+            "WINDLET_NODE_MEMBER_DATA: the node's key {} cannot be read: {e}",
             path.display()
         )),
         Ok(m) if !m.is_file() => Err(format!(
-            "BEST_PEER_MEMBER_DATA: {} is not the node's key, a file the node made: remove it",
+            "WINDLET_NODE_MEMBER_DATA: {} is not the node's key, a file the node made: remove it",
             path.display()
         )),
         Ok(m) if m.uid() != rustix::process::geteuid().as_raw() => Err(format!(
-            "BEST_PEER_MEMBER_DATA: the node's key {} belongs to another user: run the node as the user that made it",
+            "WINDLET_NODE_MEMBER_DATA: the node's key {} belongs to another user: run the node as the user that made it",
             path.display()
         )),
         Ok(m) if m.mode() & 0o777 != 0o600 => Err(format!(
-            "BEST_PEER_MEMBER_DATA: the node's key {} is mode {:o}, not 0600: others could read it; chmod 600 it",
+            "WINDLET_NODE_MEMBER_DATA: the node's key {} is mode {:o}, not 0600: others could read it; chmod 600 it",
             path.display(),
             m.mode() & 0o777
         )),
         Ok(_) => {
             let text = std::fs::read_to_string(&path).map_err(|e| {
                 format!(
-                    "BEST_PEER_MEMBER_DATA: the node's key {} cannot be read: {e}",
+                    "WINDLET_NODE_MEMBER_DATA: the node's key {} cannot be read: {e}",
                     path.display()
                 )
             })?;
             let key = text.trim();
             if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
                 return Err(format!(
-                    "BEST_PEER_MEMBER_DATA: {} is not a key the node made: remove it, and ask the administrator for a new startup script",
+                    "WINDLET_NODE_MEMBER_DATA: {} is not a key the node made: remove it, and ask the administrator for a new startup script",
                     path.display()
                 ));
             }
@@ -74,7 +74,7 @@ pub fn own_key(data: &Path, node: &str) -> Result<Key, String> {
 fn make_key(data: &Path, path: &Path) -> Result<Option<Key>, String> {
     let cannot = |e: std::io::Error| {
         format!(
-            "BEST_PEER_MEMBER_DATA: the node cannot make its key in {}: {e}",
+            "WINDLET_NODE_MEMBER_DATA: the node cannot make its key in {}: {e}",
             data.display()
         )
     };

@@ -12,6 +12,6 @@ mod tests {
     #[test]
     fn the_free_disk_is_what_the_file_system_says_of_a_directory_and_nothing_for_one_that_is_not_there() {
         assert!(free_under(&std::env::temp_dir()).is_some_and(|free| free > 0));
-        assert_eq!(free_under(Path::new("/nonexistent-best-peer-member-dir")), None);
+        assert_eq!(free_under(Path::new("/nonexistent-windlet-node-member-dir")), None);
     }
 }

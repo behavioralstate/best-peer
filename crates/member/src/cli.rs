@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use best_peer_amdgpu::AmdGpu;
-use best_peer_docker::DockerRuntime;
-use best_peer_gpu::Gpu;
-use best_peer_nvml::NvmlGpu;
+use windlet_node_amdgpu::AmdGpu;
+use windlet_node_docker::DockerRuntime;
+use windlet_node_gpu::Gpu;
+use windlet_node_nvml::NvmlGpu;
 
 use crate::node::{KEY_REFUSED_EXIT, SETTINGS_CHANGED_EXIT};
 use crate::onboarding::{claim, Unclaimed, TOKEN_REFUSED};
@@ -11,7 +11,7 @@ use crate::platform::Platform;
 use crate::{Ended, Node, Settings, Tuning};
 
 fn fail(why: &str) -> ! {
-    eprintln!("best-peer member cannot start: {why}");
+    eprintln!("windlet-node member cannot start: {why}");
     std::process::exit(2)
 }
 
@@ -20,20 +20,20 @@ const RUNTIME_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 pub const COMMAND: &str = "member";
 
 pub const HELP: &str = "\
-best-peer member: joins a door that places work on this machine, by dialling out, with no inbound port.
+windlet-node member: joins a door that places work on this machine, by dialling out, with no inbound port.
 
 usage:
-  best-peer member             join the door, with the settings below
-  best-peer member --help      this
+  windlet-node member             join the door, with the settings below
+  windlet-node member --help      this
 
 settings, as environment variables:
-  BEST_PEER_MEMBER_DOOR        the door's address, https:// (required)
-  BEST_PEER_MEMBER_ACCOUNT     the account the machine was registered on (required)
-  BEST_PEER_MEMBER_NODE        the machine's name as registered (required)
-  BEST_PEER_MEMBER_NODE_KEY    the key the door showed once (or BEST_PEER_MEMBER_ONBOARDING_TOKEN)
-  BEST_PEER_MEMBER_DATA        the folder for the node's records (default ~/.best-peer-member)
+  WINDLET_NODE_MEMBER_DOOR        the door's address, https:// (required)
+  WINDLET_NODE_MEMBER_ACCOUNT     the account the machine was registered on (required)
+  WINDLET_NODE_MEMBER_NODE        the machine's name as registered (required)
+  WINDLET_NODE_MEMBER_NODE_KEY    the key the door showed once (or WINDLET_NODE_MEMBER_ONBOARDING_TOKEN)
+  WINDLET_NODE_MEMBER_DATA        the folder for the node's records (default ~/.windlet-node-member)
 
-Every setting, and what the member tells the door: https://github.com/behavioralstate/best-peer/blob/main/crates/member/README.md";
+Every setting, and what the member tells the door: https://github.com/windlet-io/Windlet.Node/blob/main/crates/member/README.md";
 
 pub fn run(args: &[String]) {
     match args.first().map(String::as_str) {
@@ -48,7 +48,7 @@ pub fn run(args: &[String]) {
         }
         Some("-h" | "--help") => return println!("{HELP}"),
         Some(other) => fail(&format!(
-            "{other:?} is not something best-peer member takes: run it with no argument, or best-peer member --help"
+            "{other:?} is not something windlet-node member takes: run it with no argument, or windlet-node member --help"
         )),
     }
     match crate::run_to_end(serve(), RUNTIME_GRACE) {

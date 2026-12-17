@@ -16,8 +16,8 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Form, Json};
-use best_peer_door::Auth;
-use best_peer_gpu::{Availability, DeviceId, Host, Usage};
+use windlet_node_door::Auth;
+use windlet_node_gpu::{Availability, DeviceId, Host, Usage};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -68,8 +68,8 @@ impl Default for Thresholds {
     }
 }
 
-/// The operator's thresholds from `BEST_PEER_BUSY` (`on` when unset, or `off`), `BEST_PEER_BUSY_MEMORY` (`2G`),
-/// `BEST_PEER_BUSY_UTILISATION` (percent), `BEST_PEER_BUSY_AFTER` and `BEST_PEER_FREE_AFTER` (`30s`, `5m`); none when
+/// The operator's thresholds from `WINDLET_NODE_BUSY` (`on` when unset, or `off`), `WINDLET_NODE_BUSY_MEMORY` (`2G`),
+/// `WINDLET_NODE_BUSY_UTILISATION` (percent), `WINDLET_NODE_BUSY_AFTER` and `WINDLET_NODE_FREE_AFTER` (`30s`, `5m`); none when
 /// the operator turned owner use off. A value that does not read is refused by name, with what it takes, with owner use
 /// off too.
 pub fn thresholds(
@@ -84,29 +84,29 @@ pub fn thresholds(
         Some("off") => false,
         Some(other) => {
             return Err(format!(
-                "BEST_PEER_BUSY={other:?} is not a setting: on (the default) finds when the owner uses a card, off never does"
+                "WINDLET_NODE_BUSY={other:?} is not a setting: on (the default) finds when the owner uses a card, off never does"
             ))
         }
     };
     let mut t = Thresholds::default();
     if let Some(m) = memory {
-        t.memory_bytes = crate::parse_memory(m).map_err(|why| format!("BEST_PEER_BUSY_MEMORY: {why}"))?;
+        t.memory_bytes = crate::parse_memory(m).map_err(|why| format!("WINDLET_NODE_BUSY_MEMORY: {why}"))?;
     }
     if let Some(u) = utilisation {
         t.utilisation_pct = match u.trim().parse::<u8>() {
             Ok(n) if n <= 100 => n,
             _ => {
                 return Err(format!(
-                    "BEST_PEER_BUSY_UTILISATION={u:?} is not a percentage: write a whole number from 0 to 100"
+                    "WINDLET_NODE_BUSY_UTILISATION={u:?} is not a percentage: write a whole number from 0 to 100"
                 ))
             }
         };
     }
     if let Some(a) = busy_after {
-        t.busy_after = crate::parse_duration(a).map_err(|why| format!("BEST_PEER_BUSY_AFTER: {why}"))?;
+        t.busy_after = crate::parse_duration(a).map_err(|why| format!("WINDLET_NODE_BUSY_AFTER: {why}"))?;
     }
     if let Some(f) = free_after {
-        t.free_after = crate::parse_duration(f).map_err(|why| format!("BEST_PEER_FREE_AFTER: {why}"))?;
+        t.free_after = crate::parse_duration(f).map_err(|why| format!("WINDLET_NODE_FREE_AFTER: {why}"))?;
     }
     Ok(on.then_some(t))
 }
@@ -257,7 +257,7 @@ pub fn reason(text: &str) -> Result<String, String> {
     Ok(t.to_string())
 }
 
-/// What `best-peer hold` posts: the admin token as the proof; the devices, comma-separated, every one when none;
+/// What `windlet-node hold` posts: the admin token as the proof; the devices, comma-separated, every one when none;
 /// the end, RFC 3339; the reason; and whether what runs on them ends now.
 #[derive(serde::Deserialize)]
 struct HoldForm {
@@ -272,7 +272,7 @@ struct HoldForm {
     now: Option<String>,
 }
 
-/// What `best-peer release` posts: the proof, and the devices, every one held when none.
+/// What `windlet-node release` posts: the proof, and the devices, every one held when none.
 #[derive(serde::Deserialize)]
 struct ReleaseForm {
     proof: String,
@@ -326,7 +326,7 @@ async fn release(State((peer, auth)): State<Owner>, Form(f): Form<ReleaseForm>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use best_peer_gpu::{Fake, Process};
+    use windlet_node_gpu::{Fake, Process};
 
     const GB: u64 = 1 << 30;
 
@@ -437,7 +437,7 @@ mod tests {
             .with_device(Fake::cuda_card("gpu-0", "A", 24, "12.4"))
             .with_device(Fake::cuda_card("gpu-1", "B", 24, "12.4"))
             .with_device(Fake::host_cpu("cpu", 64));
-        let mut host = best_peer_gpu::Gpu::snapshot(&fake).unwrap();
+        let mut host = windlet_node_gpu::Gpu::snapshot(&fake).unwrap();
         let holds = HashMap::from([
             (
                 "gpu-0".to_string(),
@@ -514,7 +514,7 @@ mod tests {
         assert!(
             thresholds(Some("off"), Some("nonsense"), None, None, None)
                 .unwrap_err()
-                .contains("BEST_PEER_BUSY_MEMORY"),
+                .contains("WINDLET_NODE_BUSY_MEMORY"),
             "a typo is told while owner use is off, not once it is turned on"
         );
         let t = thresholds(Some("on"), Some("4G"), Some("50"), Some("1m"), Some("10m"))
@@ -531,19 +531,19 @@ mod tests {
         );
         assert!(thresholds(Some("maybe"), None, None, None, None)
             .unwrap_err()
-            .contains("BEST_PEER_BUSY="));
+            .contains("WINDLET_NODE_BUSY="));
         assert!(thresholds(None, Some("lots"), None, None, None)
             .unwrap_err()
-            .contains("BEST_PEER_BUSY_MEMORY"));
+            .contains("WINDLET_NODE_BUSY_MEMORY"));
         assert!(thresholds(None, None, Some("101"), None, None)
             .unwrap_err()
-            .contains("BEST_PEER_BUSY_UTILISATION"));
+            .contains("WINDLET_NODE_BUSY_UTILISATION"));
         assert!(thresholds(None, None, None, Some("soon"), None)
             .unwrap_err()
-            .contains("BEST_PEER_BUSY_AFTER"));
+            .contains("WINDLET_NODE_BUSY_AFTER"));
         assert!(thresholds(None, None, None, None, Some("0"))
             .unwrap_err()
-            .contains("BEST_PEER_FREE_AFTER"));
+            .contains("WINDLET_NODE_FREE_AFTER"));
     }
 
     #[test]

@@ -5,18 +5,18 @@ mod support;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use best_peer_member::onboarding::{claim, key_file, key_sha256, Unclaimed};
-use best_peer_member::platform::Platform;
-use best_peer_member::Settings;
+use windlet_node_member::onboarding::{claim, key_file, key_sha256, Unclaimed};
+use windlet_node_member::platform::Platform;
+use windlet_node_member::Settings;
 use support::{data_dir, FakePlatform, ACCOUNT, NODE, ONBOARDING, TOKEN};
 
 fn onboarded(url: &str, data: &str) -> Result<Settings, String> {
     let vars = [
-        ("BEST_PEER_MEMBER_DOOR", url),
-        ("BEST_PEER_MEMBER_ACCOUNT", ACCOUNT),
-        ("BEST_PEER_MEMBER_NODE", NODE),
-        ("BEST_PEER_MEMBER_ONBOARDING_TOKEN", TOKEN),
-        ("BEST_PEER_MEMBER_DATA", data),
+        ("WINDLET_NODE_MEMBER_DOOR", url),
+        ("WINDLET_NODE_MEMBER_ACCOUNT", ACCOUNT),
+        ("WINDLET_NODE_MEMBER_NODE", NODE),
+        ("WINDLET_NODE_MEMBER_ONBOARDING_TOKEN", TOKEN),
+        ("WINDLET_NODE_MEMBER_DATA", data),
     ];
     Settings::read(|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
 }
@@ -89,16 +89,16 @@ fn a_key_others_could_read_or_one_the_node_did_not_make_refuses_the_start_naming
 fn a_key_and_a_token_both_set_refuse_the_start_naming_both() {
     let data = data_dir();
     let vars = [
-        ("BEST_PEER_MEMBER_DOOR", "https://door.example"),
-        ("BEST_PEER_MEMBER_ACCOUNT", ACCOUNT),
-        ("BEST_PEER_MEMBER_NODE", NODE),
-        ("BEST_PEER_MEMBER_NODE_KEY", "a-key"),
-        ("BEST_PEER_MEMBER_ONBOARDING_TOKEN", TOKEN),
-        ("BEST_PEER_MEMBER_DATA", data.as_str()),
+        ("WINDLET_NODE_MEMBER_DOOR", "https://door.example"),
+        ("WINDLET_NODE_MEMBER_ACCOUNT", ACCOUNT),
+        ("WINDLET_NODE_MEMBER_NODE", NODE),
+        ("WINDLET_NODE_MEMBER_NODE_KEY", "a-key"),
+        ("WINDLET_NODE_MEMBER_ONBOARDING_TOKEN", TOKEN),
+        ("WINDLET_NODE_MEMBER_DATA", data.as_str()),
     ];
     let why = Settings::read(|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string())).unwrap_err();
     assert!(
-        why.contains("BEST_PEER_MEMBER_NODE_KEY and BEST_PEER_MEMBER_ONBOARDING_TOKEN"),
+        why.contains("WINDLET_NODE_MEMBER_NODE_KEY and WINDLET_NODE_MEMBER_ONBOARDING_TOKEN"),
         "{why}"
     );
     assert!(!why.contains(TOKEN) && !why.contains("a-key"), "{why}");

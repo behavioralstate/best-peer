@@ -5,18 +5,18 @@ use std::process::Command;
 #[test]
 fn a_missing_setting_refuses_the_start_naming_it_before_anything_is_touched() {
     let all = [
-        ("BEST_PEER_MEMBER_DOOR", "https://door.example"),
-        ("BEST_PEER_MEMBER_ACCOUNT", "account-1"),
-        ("BEST_PEER_MEMBER_NODE", "lab-a"),
-        ("BEST_PEER_MEMBER_NODE_KEY", "node-key-that-must-never-be-logged"),
+        ("WINDLET_NODE_MEMBER_DOOR", "https://door.example"),
+        ("WINDLET_NODE_MEMBER_ACCOUNT", "account-1"),
+        ("WINDLET_NODE_MEMBER_NODE", "lab-a"),
+        ("WINDLET_NODE_MEMBER_NODE_KEY", "node-key-that-must-never-be-logged"),
     ];
     for missing in [
-        "BEST_PEER_MEMBER_DOOR",
-        "BEST_PEER_MEMBER_ACCOUNT",
-        "BEST_PEER_MEMBER_NODE",
-        "BEST_PEER_MEMBER_NODE_KEY",
+        "WINDLET_NODE_MEMBER_DOOR",
+        "WINDLET_NODE_MEMBER_ACCOUNT",
+        "WINDLET_NODE_MEMBER_NODE",
+        "WINDLET_NODE_MEMBER_NODE_KEY",
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_best-peer"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_windlet-node"));
         command.arg("member");
         command.env_clear();
         for (k, v) in all.iter().filter(|(k, _)| *k != missing) {
@@ -32,7 +32,7 @@ fn a_missing_setting_refuses_the_start_naming_it_before_anything_is_touched() {
 
 #[test]
 fn help_says_what_the_member_reads_and_an_argument_it_does_not_take_is_refused_naming_it() {
-    let help = Command::new(env!("CARGO_BIN_EXE_best-peer"))
+    let help = Command::new(env!("CARGO_BIN_EXE_windlet-node"))
         .args(["member", "--help"])
         .env_clear()
         .output()
@@ -40,14 +40,14 @@ fn help_says_what_the_member_reads_and_an_argument_it_does_not_take_is_refused_n
     let said = String::from_utf8_lossy(&help.stdout);
     assert_eq!(help.status.code(), Some(0), "{said}");
     for name in [
-        "BEST_PEER_MEMBER_DOOR",
-        "BEST_PEER_MEMBER_ACCOUNT",
-        "BEST_PEER_MEMBER_NODE",
-        "BEST_PEER_MEMBER_NODE_KEY",
+        "WINDLET_NODE_MEMBER_DOOR",
+        "WINDLET_NODE_MEMBER_ACCOUNT",
+        "WINDLET_NODE_MEMBER_NODE",
+        "WINDLET_NODE_MEMBER_NODE_KEY",
     ] {
         assert!(said.contains(name), "{said}");
     }
-    let typo = Command::new(env!("CARGO_BIN_EXE_best-peer"))
+    let typo = Command::new(env!("CARGO_BIN_EXE_windlet-node"))
         .args(["member", "strat"])
         .env_clear()
         .output()
@@ -55,23 +55,23 @@ fn help_says_what_the_member_reads_and_an_argument_it_does_not_take_is_refused_n
     let said = String::from_utf8_lossy(&typo.stderr);
     assert_eq!(typo.status.code(), Some(2), "{said}");
     assert!(
-        said.contains("\"strat\" is not something best-peer member takes"),
+        said.contains("\"strat\" is not something windlet-node member takes"),
         "{said}"
     );
 }
 
 #[test]
 fn a_cleartext_platform_off_loopback_refuses_the_start() {
-    let out = Command::new(env!("CARGO_BIN_EXE_best-peer"))
+    let out = Command::new(env!("CARGO_BIN_EXE_windlet-node"))
         .arg("member")
         .env_clear()
-        .env("BEST_PEER_MEMBER_DOOR", "http://platform.example:5180")
-        .env("BEST_PEER_MEMBER_ACCOUNT", "account-1")
-        .env("BEST_PEER_MEMBER_NODE", "lab-a")
-        .env("BEST_PEER_MEMBER_NODE_KEY", "node-key-that-must-never-be-logged")
+        .env("WINDLET_NODE_MEMBER_DOOR", "http://platform.example:5180")
+        .env("WINDLET_NODE_MEMBER_ACCOUNT", "account-1")
+        .env("WINDLET_NODE_MEMBER_NODE", "lab-a")
+        .env("WINDLET_NODE_MEMBER_NODE_KEY", "node-key-that-must-never-be-logged")
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{said}");
-    assert!(said.contains("BEST_PEER_MEMBER_CLEARTEXT=vpn"), "{said}");
+    assert!(said.contains("WINDLET_NODE_MEMBER_CLEARTEXT=vpn"), "{said}");
 }

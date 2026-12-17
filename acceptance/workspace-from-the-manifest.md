@@ -12,9 +12,9 @@ transcript. The run before workspaces and the `prompt` command is
 
 - **The machine**: a VM rented on Verda on 2026-10-22, one Tesla V100-SXM2-16GB, NVIDIA driver 580.178.04 (CUDA
   13.0), Docker 29.9.1 with the NVIDIA runtime, Ubuntu 24.04 on Verda's own V100 image.
-- **The peers**: best-peer 0.0.22 from the release, installed with `install.sh`, two processes on that VM, each on a
-  fresh data folder and on loopback `http://`. The GPU member, `BEST_PEER_RUNTIME=docker` (the default) and the
-  NVIDIA adapter, on port 7777. The door the agent entered by, `BEST_PEER_GPU=none BEST_PEER_RUNTIME=fake`, on port
+- **The peers**: windlet-node 0.0.22 from the release, installed with `install.sh`, two processes on that VM, each on a
+  fresh data folder and on loopback `http://`. The GPU member, `WINDLET_NODE_RUNTIME=docker` (the default) and the
+  NVIDIA adapter, on port 7777. The door the agent entered by, `WINDLET_NODE_GPU=none WINDLET_NODE_RUNTIME=fake`, on port
   7778: it runs nothing of its own, so everything that ran, ran on the member through the cloud. The client reached
   the door through an SSH tunnel, so the door's address was `http://127.0.0.1:7778` on both ends.
 - **The client**: GitHub Copilot CLI 1.0.101, interactive (`copilot -i` with the person's sentence), on Claude Sonnet
@@ -27,9 +27,9 @@ transcript. The run before workspaces and the `prompt` command is
 - **Nothing written for the agent**: the person's sentence at the top of the transcript is all it got. It read both
   catalogues at the root and in the workspace, and five schema documents, and never saw this repository.
 - **The person's part**: two approvals at the machine and two answers to the client. The agent's code, `7V8R-2ZF8`,
-  was approved at the door with `best-peer approve` at 12:44:01, six seconds after the client showed it; the client
+  was approved at the door with `windlet-node approve` at 12:44:01, six seconds after the client showed it; the client
   waited for the person's answer until 12:46:08. The cloud's sign-in to the member, whose code the door logged at
-  12:46:25 (`to admit cloud lab of workspace ws-a8efdd1655d9 on gpu, run on that machine: best-peer approve
+  12:46:25 (`to admit cloud lab of workspace ws-a8efdd1655d9 on gpu, run on that machine: windlet-node approve
   5M9L-83J2`), was approved at the member in the same second, and the door logged the member's admission at 12:46:30,
   on its next poll. Both approvals were made over SSH from the owner's session: the agent's six seconds after the
   client showed its code, the member's before the client asked for it; the person answered the client's two questions ("approved?") in its terminal.
@@ -375,7 +375,7 @@ other connectors are named as such.
     "completes": [
      "CloudConfiguredV1"
     ],
-    "description": "Makes a cloud of this workspace, a named pool of machines, or changes the members of one that exists; an archived cloud of that name comes back. Each member is a peer by name and the base URL of its door; its devices appear as cloud/peer/device once its owner admits this cloud: the door's log shows the code to approve on that machine (best-peer approve <code>), and get-clouds show …
+    "description": "Makes a cloud of this workspace, a named pool of machines, or changes the members of one that exists; an archived cloud of that name comes back. Each member is a peer by name and the base URL of its door; its devices appear as cloud/peer/device once its owner admits this cloud: the door's log shows the code to approve on that machine (windlet-node approve <code>), and get-clouds show …
     "produces": [
      "CloudConfiguredV1",
      "CommandFailed"
@@ -599,7 +599,7 @@ other connectors are named as such.
 
 **The agent:** The peer is still "joining": the machine owner must approve the cloud first.
 
-19. The agent asks the person: The peer `gpu` (127.0.0.1:7777) shows as "joining", so no devices are visible yet. Its door's log shows a code to approve on that machine (`best-peer approve <code>`). Please approve it, then tell me to continue.
+19. The agent asks the person: The peer `gpu` (127.0.0.1:7777) shows as "joining", so no devices are visible yet. Its door's log shows a code to approve on that machine (`windlet-node approve <code>`). Please approve it, then tell me to continue.
 
    **The person:** {"approved": true}
 

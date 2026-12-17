@@ -5,7 +5,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::Node;
+use windlet_node_member::Node;
 use serde_json::json;
 use support::*;
 use tokio::sync::oneshot;
@@ -31,18 +31,18 @@ async fn an_engine_error_naming_the_device_reaches_neither_the_log_nor_the_reaso
     running.await.unwrap();
     let failed = fake.facts().into_iter().find(|f| f["type"] == "JobFailed").unwrap();
     let reason = failed["data"]["reason"].as_str().unwrap();
-    assert_eq!(reason, best_peer_member::node::DEVICE_UNAVAILABLE);
+    assert_eq!(reason, windlet_node_member::node::DEVICE_UNAVAILABLE);
     assert_eq!(reason, "the device is not available to this engine");
     let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("the order's container did not start"), "{log}");
     assert!(!log.contains("GPU-unknown-7"), "{log}");
 }
 
-fn own_line(message: &str) -> best_peer_member::node_logs::Line {
-    best_peer_member::node_logs::Line {
+fn own_line(message: &str) -> windlet_node_member::node_logs::Line {
+    windlet_node_member::node_logs::Line {
         at: "2026-11-01T09:00:00Z".into(),
         level: "Information",
-        target: "best_peer_member::node".into(),
+        target: "windlet_node_member::node".into(),
         message: message.into(),
     }
 }
@@ -50,11 +50,11 @@ fn own_line(message: &str) -> best_peer_member::node_logs::Line {
 #[tokio::test(flavor = "current_thread")]
 async fn the_nodes_own_lines_go_with_its_key_held_while_the_platform_cannot_take_them_and_dropped_when_it_refuses_them()
 {
-    use best_peer_member::node_logs::{Lines, NodeLogs};
+    use windlet_node_member::node_logs::{Lines, NodeLogs};
     let (captured, _guard) = capture();
     let fake = FakePlatform::start().await;
     let platform =
-        best_peer_member::platform::Platform::new(&settings(&fake.url, &[]), Duration::from_millis(500)).unwrap();
+        windlet_node_member::platform::Platform::new(&settings(&fake.url, &[]), Duration::from_millis(500)).unwrap();
     let lines = Lines::default();
     let logs = NodeLogs::start(platform, lines.clone(), Duration::from_secs(3600));
 
@@ -70,7 +70,7 @@ async fn the_nodes_own_lines_go_with_its_key_held_while_the_platform_cannot_take
     assert_eq!(taken.data()["Node"], NODE);
     assert_eq!(taken.data()["Lines"][0]["Message"], "first");
     assert_eq!(taken.data()["Lines"][0]["Level"], "Information");
-    assert_eq!(taken.data()["Lines"][0]["Target"], "best_peer_member::node");
+    assert_eq!(taken.data()["Lines"][0]["Target"], "windlet_node_member::node");
     assert_eq!(lines.pending(), 0);
 
     lines.hold(own_line("refused"));
@@ -139,9 +139,9 @@ async fn the_key_never_appears_in_any_log_line_whatever_happens() {
     running.await.unwrap();
 
     let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    assert!(log.contains("best-peer-member is on the platform"), "{log}");
+    assert!(log.contains("windlet-node-member is on the platform"), "{log}");
     assert!(
-        log.contains(&format!("build=\"{}\"", best_peer_member::build().unwrap())),
+        log.contains(&format!("build=\"{}\"", windlet_node_member::build().unwrap())),
         "{log}"
     );
     assert!(log.contains("run as uid 65534:65534 with /tmp as its home"), "{log}");
@@ -169,7 +169,7 @@ async fn the_room_on_the_engines_disk_is_told_at_start_and_a_node_that_will_refu
     engine.set_image_room(None);
     node.announce_room().await;
     let off = Node::new(
-        settings(&fake.url, &[("BEST_PEER_MEMBER_DISK_FLOOR", "0")]),
+        settings(&fake.url, &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "0")]),
         Arc::new(card()),
         engine.clone(),
         quick(),
@@ -180,7 +180,7 @@ async fn the_room_on_the_engines_disk_is_told_at_start_and_a_node_that_will_refu
     let log = captured.text();
     assert!(log.contains("the engine's disk has room for images"), "{log}");
     assert!(
-        log.contains("less free than BEST_PEER_MEMBER_DISK_FLOOR: an order is refused unless letting go"),
+        log.contains("less free than WINDLET_NODE_MEMBER_DISK_FLOOR: an order is refused unless letting go"),
         "{log}"
     );
     assert!(
@@ -188,7 +188,7 @@ async fn the_room_on_the_engines_disk_is_told_at_start_and_a_node_that_will_refu
         "{log}"
     );
     assert!(
-        log.contains("BEST_PEER_MEMBER_DISK_FLOOR=0: the room on the engine's disk is not checked"),
+        log.contains("WINDLET_NODE_MEMBER_DISK_FLOOR=0: the room on the engine's disk is not checked"),
         "{log}"
     );
 }
@@ -199,7 +199,7 @@ async fn a_smallest_size_still_set_is_named_at_start_as_no_longer_read() {
     let fake = FakePlatform::start().await;
     for (pairs, said) in [
         (&[][..], false),
-        (&[("BEST_PEER_MEMBER_SMALLEST_SIZE", "large")][..], true),
+        (&[("WINDLET_NODE_MEMBER_SMALLEST_SIZE", "large")][..], true),
     ] {
         let node = Node::new(
             settings(&fake.url, pairs),
@@ -212,7 +212,7 @@ async fn a_smallest_size_still_set_is_named_at_start_as_no_longer_read() {
         node.announce(&node.look().unwrap());
         let warned = captured
             .text()
-            .contains("BEST_PEER_MEMBER_SMALLEST_SIZE is no longer read");
+            .contains("WINDLET_NODE_MEMBER_SMALLEST_SIZE is no longer read");
         assert_eq!(warned, said, "{pairs:?}");
     }
 }
@@ -230,7 +230,7 @@ async fn a_job_memory_under_the_smallest_sizes_floor_is_named_at_start() {
         node.announce(&node.look().unwrap());
         let warned = captured
             .text()
-            .contains("BEST_PEER_MEMBER_JOB_MEMORY is under the smallest size's host memory floor");
+            .contains("WINDLET_NODE_MEMBER_JOB_MEMORY is under the smallest size's host memory floor");
         assert_eq!(warned, memory < 16 << 30, "{memory}");
     }
 }
@@ -241,7 +241,7 @@ async fn a_lone_star_and_a_registry_named_with_its_default_port_are_warned_at_st
     let fake = FakePlatform::start().await;
     for registries in ["ghcr.io:443,docker.io", "*", "docker.io,ghcr.io"] {
         let node = Node::new(
-            settings(&fake.url, &[("BEST_PEER_MEMBER_REGISTRIES", registries)]),
+            settings(&fake.url, &[("WINDLET_NODE_MEMBER_REGISTRIES", registries)]),
             Arc::new(card()),
             Arc::new(engine()),
             quick(),
@@ -254,7 +254,7 @@ async fn a_lone_star_and_a_registry_named_with_its_default_port_are_warned_at_st
     assert_eq!(log.matches("with its scheme's default port").count(), 1, "{log}");
     assert!(log.contains("registry=ghcr.io:443"), "{log}");
     assert_eq!(
-        log.matches("BEST_PEER_MEMBER_REGISTRIES=*: any registry is allowed")
+        log.matches("WINDLET_NODE_MEMBER_REGISTRIES=*: any registry is allowed")
             .count(),
         1,
         "{log}"

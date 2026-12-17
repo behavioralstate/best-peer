@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
-use best_peer_door::auth::AUTH_HEADER;
-use best_peer_door::{BestError, Envelope};
+use windlet_node_door::auth::AUTH_HEADER;
+use windlet_node_door::{BestError, Envelope};
 use futures::{Stream, StreamExt};
 use serde_json::{json, Value};
 
@@ -95,7 +95,7 @@ impl Member {
 
     /// Its stream said something now.
     pub fn heard(&self) {
-        *self.heard.lock().unwrap() = Some(best_peer_door::envelope::now_rfc3339());
+        *self.heard.lock().unwrap() = Some(windlet_node_door::envelope::now_rfc3339());
     }
 
     /// The last moment its stream said anything, since this peer began following it.

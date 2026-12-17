@@ -21,12 +21,12 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use best_peer_door::auth::{hash_key, holder_of_hash, Credential};
-use best_peer_door::envelope::now_rfc3339;
-use best_peer_door::{BestError, Emitter, Envelope, EventLog};
-use best_peer_engine::Kind;
-use best_peer_gpu::{Device, DeviceId, Host};
-use best_peer_runtime::Isolation;
+use windlet_node_door::auth::{hash_key, holder_of_hash, Credential};
+use windlet_node_door::envelope::now_rfc3339;
+use windlet_node_door::{BestError, Emitter, Envelope, EventLog};
+use windlet_node_engine::Kind;
+use windlet_node_gpu::{Device, DeviceId, Host};
+use windlet_node_runtime::Isolation;
 use futures::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,10 +56,10 @@ pub const SCRAPE_WITHIN: Duration = Duration::from_secs(5);
 /// A family of a member's workloads: served again only for the workloads the cloud placed there.
 fn is_workload_family(name: &str) -> bool {
     [
-        "best_peer_deployment",
-        "best_peer_job",
-        "best_peer_prompts",
-        "best_peer_prompt_tokens",
+        "windlet_node_deployment",
+        "windlet_node_job",
+        "windlet_node_prompts",
+        "windlet_node_prompt_tokens",
     ]
     .iter()
     .any(|p| name == *p || name.starts_with(&format!("{p}_")))
@@ -68,11 +68,11 @@ fn is_workload_family(name: &str) -> bool {
 /// A family of the member machine itself, served again whole: what it is and what its devices and disk read. The
 /// memory promised on a device sums every holder's, so it is not among them.
 fn is_machine_family(name: &str) -> bool {
-    name == "best_peer"
-        || name == "best_peer_hardware_readable"
-        || name.starts_with("best_peer_disk_")
-        || ((name == "best_peer_device" || name.starts_with("best_peer_device_"))
-            && name != "best_peer_device_memory_promised_bytes")
+    name == "windlet_node"
+        || name == "windlet_node_hardware_readable"
+        || name.starts_with("windlet_node_disk_")
+        || ((name == "windlet_node_device" || name.starts_with("windlet_node_device_"))
+            && name != "windlet_node_device_memory_promised_bytes")
 }
 
 /// How long a member's stream may be silent before it is reconnected: the member keeps it alive every fifteen
@@ -228,7 +228,7 @@ pub struct Cloud {
     /// Each member's series as its `/metrics` showed them at the last tick it answered, served again by this door
     /// under the workspace, the cloud and the member (behavioralstate/spec#47); a member that did not answer has
     /// none, and its absence is the signal.
-    series: Mutex<HashMap<String, Vec<best_peer_door::metrics::Family>>>,
+    series: Mutex<HashMap<String, Vec<windlet_node_door::metrics::Family>>>,
     /// Workloads a member did not list at the last tick: listed at two ticks running, they are told as ended, so
     /// a fact still on its way on the stream is not outrun.
     missing: Mutex<HashSet<String>>,
@@ -1692,7 +1692,7 @@ impl Cloud {
                 self.tell(
                     em,
                     "ImagePullFailed",
-                    json!({ "image": p.image, "reason": format!("no member pulls an image: {} each run an engine installed on the host", p.none.join(", ")), "fix": "pull where a member runs Docker (BEST_PEER_RUNTIME=docker); an installed engine pulls its own models when deployed to" }),
+                    json!({ "image": p.image, "reason": format!("no member pulls an image: {} each run an engine installed on the host", p.none.join(", ")), "fix": "pull where a member runs Docker (WINDLET_NODE_RUNTIME=docker); an installed engine pulls its own models when deployed to" }),
                 );
             } else if p.failed.is_empty() {
                 self.tell(em, "ImagePulling", json!({ "image": p.image, "progress_pct": 100 }));
@@ -1860,7 +1860,7 @@ impl Cloud {
                 .sign_in_form(
                     "/auth/device",
                     &[
-                        ("client_id", "best-peer"),
+                        ("client_id", "windlet-node"),
                         ("connection", &connection),
                         ("agent_label", &label),
                     ],
@@ -1881,7 +1881,7 @@ impl Cloud {
                 continue;
             };
             let interval = asked["interval"].as_u64().unwrap_or(5).max(1);
-            tracing::info!(cloud = %self.name, workspace = %self.workspace, peer = %member.name, code = %user_code, "to admit cloud {} of workspace {} on {}, run on that machine: best-peer approve {user_code}", self.name, self.workspace, member.name);
+            tracing::info!(cloud = %self.name, workspace = %self.workspace, peer = %member.name, code = %user_code, "to admit cloud {} of workspace {} on {}, run on that machine: windlet-node approve {user_code}", self.name, self.workspace, member.name);
             loop {
                 tokio::time::sleep(Duration::from_secs(interval)).await;
                 match member
@@ -1890,7 +1890,7 @@ impl Cloud {
                         &[
                             ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                             ("device_code", device_code),
-                            ("client_id", "best-peer"),
+                            ("client_id", "windlet-node"),
                         ],
                     )
                     .await
@@ -2001,7 +2001,7 @@ impl Cloud {
     /// not series, has none until it does.
     async fn scrape(&self, m: &Arc<Member>, held: &[(String, bool)]) {
         let read = match tokio::time::timeout(SCRAPE_WITHIN, m.metrics()).await {
-            Ok(Ok(text)) => best_peer_door::metrics::parse(&text),
+            Ok(Ok(text)) => windlet_node_door::metrics::parse(&text),
             Ok(Err(e)) => Err(e.text()),
             Err(_) => Err(format!("no series within {SCRAPE_WITHIN:?}")),
         };
@@ -2046,7 +2046,7 @@ impl Cloud {
     /// The members' series as this door serves them: each labelled with the workspace, this cloud and the member,
     /// only for a member that is still one, still admits this cloud and answered at the last tick; the workloads'
     /// series only when `workloads`, the machines' always.
-    pub fn federated(&self, workloads: bool) -> Vec<best_peer_door::metrics::Family> {
+    pub fn federated(&self, workloads: bool) -> Vec<windlet_node_door::metrics::Family> {
         let members: Vec<String> = self
             .members()
             .iter()
@@ -2065,7 +2065,7 @@ impl Cloud {
                     .filter(|f| workloads || !is_workload_family(&f.name))
                     .cloned()
                     .collect();
-                best_peer_door::metrics::labelled(
+                windlet_node_door::metrics::labelled(
                     families,
                     &[("workspace", &self.workspace), ("cloud", &self.name), ("peer", name)],
                 )
@@ -2974,7 +2974,7 @@ impl Service for Cloud {
                 })?;
                 (
                     DeviceId(format!("{}/{}/", self.name, first)),
-                    best_peer_gpu::Compute::Cpu,
+                    windlet_node_gpu::Compute::Cpu,
                 )
             }),
         };

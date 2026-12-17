@@ -9,13 +9,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use best_peer_door::auth::hash_key;
+use windlet_node_door::auth::hash_key;
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use best_peer_gpu::Host;
+use windlet_node_gpu::Host;
 
 use crate::lifecycle::{any_compute, place};
 use crate::state::{JobPhase, Order, State};
@@ -53,7 +53,7 @@ pub fn could_ever_hold(host: &Host, needed: u64, pinned: Option<&str>) -> bool {
             .cloned()
             .map(|mut d| {
                 d.memory.free_bytes = d.memory.total_bytes;
-                d.availability = best_peer_gpu::Availability::Free;
+                d.availability = windlet_node_gpu::Availability::Free;
                 d
             })
             .collect(),

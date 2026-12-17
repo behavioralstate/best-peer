@@ -11,7 +11,7 @@ pub async fn latest(releases: &str, cleartext: Cleartext, bound: Duration) -> Re
     let url = format!("{releases}/latest");
     if !cleartext.allows(&url) {
         return Err(
-            "BEST_PEER_MEMBER_RELEASES is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host"
+            "WINDLET_NODE_MEMBER_RELEASES is not https, and WINDLET_NODE_MEMBER_CLEARTEXT does not allow http to its host"
                 .into(),
         );
     }
@@ -24,7 +24,7 @@ pub async fn latest(releases: &str, cleartext: Cleartext, bound: Duration) -> Re
                 attempt.follow()
             }
         }))
-        .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("windlet-node-member/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("the HTTP client could not be made: {e}"))?;
     let read = async {
@@ -61,4 +61,4 @@ pub async fn latest(releases: &str, cleartext: Cleartext, bound: Duration) -> Re
 }
 
 pub const UPGRADE: &str =
-    "a newer best-peer binary in place of this one, then the node started again (systemctl restart best-peer-member, run as the service)";
+    "a newer windlet-node binary in place of this one, then the node started again (systemctl restart windlet-node-member, run as the service)";

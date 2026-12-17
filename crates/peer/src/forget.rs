@@ -5,10 +5,10 @@
 //! correlation came before it); nothing else is touched, and nothing of another
 //! holder's: a correlation the sender does not own is refused as a read of it is.
 
-use best_peer_door::auth::Credential;
+use windlet_node_door::auth::Credential;
 use std::collections::{BTreeMap, HashMap};
 
-use best_peer_door::{BestError, Emitter, Envelope, EventLog, Redacted, Stored};
+use windlet_node_door::{BestError, Emitter, Envelope, EventLog, Redacted, Stored};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -282,7 +282,7 @@ mod tests {
         let forgot = forget(&log, "alice", &Scope::Before(before)).unwrap();
         assert_eq!(forgot.events.len(), 1);
         assert_eq!(forgot.in_flight, 1, "p2 has no answer yet");
-        let (page, _) = log.list(&best_peer_door::Filter::default());
+        let (page, _) = log.list(&windlet_node_door::Filter::default());
         assert!(page[0].data.get("content").is_none());
         let still = log.unfinished();
         assert_eq!(still.len(), 1);

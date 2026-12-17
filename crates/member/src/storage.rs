@@ -49,7 +49,7 @@ impl std::fmt::Display for NotFetched {
         match self {
             NotFetched::Refused => f.write_str("the store refused an input's url"),
             NotFetched::NotAllowed => f.write_str(
-                "an input's url is not https to a public address, and the node reaches no other: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when its door is at one",
+                "an input's url is not https to a public address, and the node reaches no other: http only to its host with WINDLET_NODE_MEMBER_CLEARTEXT, a private address only when its door is at one",
             ),
             NotFetched::Answered(status) => write!(f, "the store answered an input with {status}"),
             NotFetched::Link(why) | NotFetched::Content(why) => f.write_str(why),
@@ -432,7 +432,7 @@ impl Storage {
             reqwest::Client::builder()
                 .connect_timeout(connect)
                 .redirect(reqwest::redirect::Policy::none())
-                .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("windlet-node-member/", env!("CARGO_PKG_VERSION")))
         };
         let made = |b: reqwest::ClientBuilder| b.build().map_err(|e| format!("the HTTP client could not be made: {e}"));
         let open_client = made(builder())?;
@@ -542,7 +542,7 @@ impl Storage {
     ) -> Result<(u16, String), String> {
         if !self.allows(url) {
             return Err(
-                "the store's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
+                "the store's url is not https to a public address: http only to its host with WINDLET_NODE_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let mut request = self.client.request(method, url);
@@ -573,7 +573,7 @@ impl Storage {
         self.private
     }
 
-    /// The same storage for the urls the node builds itself from the owner's own store (`BEST_PEER_MEMBER_STORE`),
+    /// The same storage for the urls the node builds itself from the owner's own store (`WINDLET_NODE_MEMBER_STORE`),
     /// which the door does not choose: held to the cleartext rule alone, at whatever address the owner named.
     pub fn owners(&self) -> Self {
         Self {
@@ -590,7 +590,7 @@ impl Storage {
     pub async fn put(&self, url: &str, part: bytes::Bytes) -> Result<Option<String>, String> {
         if !self.allows(url) {
             return Err(
-                "a part's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
+                "a part's url is not https to a public address: http only to its host with WINDLET_NODE_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let response = self
@@ -619,7 +619,7 @@ impl Storage {
     ) -> Result<String, String> {
         if !self.allows(url) {
             return Err(
-                "a file's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
+                "a file's url is not https to a public address: http only to its host with WINDLET_NODE_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
@@ -775,12 +775,12 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(why, NotFetched::NotAllowed);
-        assert!(why.to_string().contains("BEST_PEER_MEMBER_CLEARTEXT"), "{why}");
-        assert!(!why.told().contains("BEST_PEER_MEMBER_CLEARTEXT"), "{}", why.told());
+        assert!(why.to_string().contains("WINDLET_NODE_MEMBER_CLEARTEXT"), "{why}");
+        assert!(!why.told().contains("WINDLET_NODE_MEMBER_CLEARTEXT"), "{}", why.told());
     }
 
     fn dir() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("best-peer-member-storage-{}", uuid::Uuid::new_v4()));
+        let d = std::env::temp_dir().join(format!("windlet-node-member-storage-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -853,7 +853,7 @@ mod tests {
             ("a parent in the middle", gz(|b| file(b, "a/../../escape", b"x"))),
             (
                 "an absolute path",
-                gz(|b| file(b, "/tmp/best-peer-member-escape", b"x")),
+                gz(|b| file(b, "/tmp/windlet-node-member-escape", b"x")),
             ),
             (
                 "a symlink",

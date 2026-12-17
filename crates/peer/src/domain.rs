@@ -14,9 +14,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use best_peer_door::auth::{holder_of_hash, Credential};
-use best_peer_door::{Auth, BestError, Catalogue, CommandDef, Emitter, Envelope, EventDef, QueryDef};
-use best_peer_gpu::Host;
+use windlet_node_door::auth::{holder_of_hash, Credential};
+use windlet_node_door::{Auth, BestError, Catalogue, CommandDef, Emitter, Envelope, EventDef, QueryDef};
+use windlet_node_gpu::Host;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -275,13 +275,13 @@ pub const SCOPES: &[&str] = &[
     "jobs",
     "prompt",
     "workspaces",
-    best_peer_door::metrics::METRICS_SCOPE,
+    windlet_node_door::metrics::METRICS_SCOPE,
 ];
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`: the shape of a cloud's name and a peer's name in a cloud, so that each composes
 /// into a device id (`cloud/peer/device`) and into the connection name a cloud signs in to its members under.
 pub fn is_name(s: &str) -> bool {
-    best_peer_door::auth::is_connection_name(s)
+    windlet_node_door::auth::is_connection_name(s)
 }
 
 /// What a refusal says about a name of another shape.
@@ -1215,7 +1215,7 @@ fn revoke_agent(auth: Arc<Auth>) -> CommandDef {
                     ),
                     Err(why) => em.emit(
                         "CommandFailed",
-                        json!({ "type": cmd.r#type, "reason": format!("{why}; ask whoever runs this peer to run best-peer revoke {}", holder_of_hash(&hash)) }),
+                        json!({ "type": cmd.r#type, "reason": format!("{why}; ask whoever runs this peer to run windlet-node revoke {}", holder_of_hash(&hash)) }),
                     ),
                 };
             })
@@ -1267,7 +1267,7 @@ fn configure_cloud(ws: Arc<dyn Clouds>) -> CommandDef {
         schema: "configure-cloud".into(),
         version: "1.0".into(),
         command_type: "ConfigureCloud".into(),
-        description: format!("Makes a cloud of this workspace, a named pool of machines, or changes the members of one that exists; an archived cloud of that name comes back. Each member is a peer by name and the base URL of its door; its devices appear as cloud/peer/device once its owner admits this cloud: the door's log shows the code to approve on that machine (best-peer approve <code>), and get-clouds shows the peer as joining until then, then up. The outcome is a CloudConfiguredV1 event with this command's correlation id. Refused when a name is not {NAME_SHAPE}; when a member's endpoint is already in another cloud of this workspace (a machine serves one cloud per workspace); when a member's endpoint is http:// off loopback (CLEARTEXT_MEMBER: the cloud's credential would travel in the clear; name its https:// endpoint, as its manifest advertises it); or when a peer being removed still holds a workload here (end it first, or keep the peer). Only the workspace's owner may configure its clouds."),
+        description: format!("Makes a cloud of this workspace, a named pool of machines, or changes the members of one that exists; an archived cloud of that name comes back. Each member is a peer by name and the base URL of its door; its devices appear as cloud/peer/device once its owner admits this cloud: the door's log shows the code to approve on that machine (windlet-node approve <code>), and get-clouds shows the peer as joining until then, then up. The outcome is a CloudConfiguredV1 event with this command's correlation id. Refused when a name is not {NAME_SHAPE}; when a member's endpoint is already in another cloud of this workspace (a machine serves one cloud per workspace); when a member's endpoint is http:// off loopback (CLEARTEXT_MEMBER: the cloud's credential would travel in the clear; name its https:// endpoint, as its manifest advertises it); or when a peer being removed still holds a workload here (end it first, or keep the peer). Only the workspace's owner may configure its clouds."),
         data_schema: json!({
             "type": "object",
             "required": ["cloud", "members"],

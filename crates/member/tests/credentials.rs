@@ -5,8 +5,8 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_member::Node;
-use best_peer_runtime::ImageRef;
+use windlet_node_member::Node;
+use windlet_node_runtime::ImageRef;
 use serde_json::Value;
 use support::*;
 use tokio::sync::oneshot;
@@ -16,9 +16,9 @@ const IMAGE: &str = "registry.door.example/account-2/qwen-coder:1";
 
 struct Up {
     fake: FakePlatform,
-    engine: Arc<best_peer_runtime::Fake>,
+    engine: Arc<windlet_node_runtime::Fake>,
     stop: Option<oneshot::Sender<()>>,
-    running: tokio::task::JoinHandle<best_peer_member::Ended>,
+    running: tokio::task::JoinHandle<windlet_node_member::Ended>,
 }
 
 impl Up {
@@ -107,7 +107,7 @@ async fn an_image_of_the_doors_registry_is_resolved_and_pulled_with_the_credenti
 
 #[tokio::test]
 async fn an_image_of_the_doors_registry_is_pulled_on_a_node_whose_owner_names_other_registries() {
-    let up = Up::with(&[("BEST_PEER_MEMBER_REGISTRIES", "ghcr.io")]).await;
+    let up = Up::with(&[("WINDLET_NODE_MEMBER_REGISTRIES", "ghcr.io")]).await;
     up.engine.guards(&ImageRef(IMAGE.into()), PULL_TOKEN);
     up.fake.grant_pull("order-1", "registry.door.example", PULL_TOKEN);
     up.fake.tell(1, placed("order-1", NODE, DEVICE, IMAGE, &[])).await;
@@ -179,7 +179,7 @@ async fn a_credential_the_platform_cannot_give_again_for_the_pull_leaves_the_pul
 
 #[tokio::test]
 async fn a_platform_that_says_to_ask_again_at_once_is_asked_no_faster_than_the_nodes_retry() {
-    let up = Up::with(&[("BEST_PEER_MEMBER_PULL_BOUND", "1s")]).await;
+    let up = Up::with(&[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")]).await;
     up.engine.guards(&ImageRef(IMAGE.into()), PULL_TOKEN);
     for _ in 0..1000 {
         up.fake.slow_down_next("get-pull-credential", Some("0"));
@@ -193,7 +193,7 @@ async fn a_platform_that_says_to_ask_again_at_once_is_asked_no_faster_than_the_n
 
 #[tokio::test]
 async fn a_private_image_the_platform_could_not_give_a_credential_for_within_the_pull_bound_is_not_pulled() {
-    let up = Up::with(&[("BEST_PEER_MEMBER_PULL_BOUND", "1s")]).await;
+    let up = Up::with(&[("WINDLET_NODE_MEMBER_PULL_BOUND", "1s")]).await;
     up.engine.guards(&ImageRef(IMAGE.into()), PULL_TOKEN);
     up.fake.grant_pull("order-1", "registry.door.example", PULL_TOKEN);
     for _ in 0..100 {
@@ -203,7 +203,7 @@ async fn a_private_image_the_platform_could_not_give_a_credential_for_within_the
     let began = tokio::time::Instant::now();
     let failed = up.until_told("order-1", "JobFailed").await;
     assert!(began.elapsed() < WITHIN_THE_BOUND, "failed after {:?}", began.elapsed());
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert!(up.fake.credentials_asked().len() > 1, "asked again within the bound");
     assert!(up.engine.pulled().is_empty());
     up.stop().await;
@@ -221,7 +221,7 @@ async fn an_order_the_platform_says_is_not_on_the_node_is_not_asked_for_again() 
     );
     up.fake.tell(1, placed("order-1", NODE, DEVICE, IMAGE, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
-    assert_eq!(failed["data"]["reason"], best_peer_member::node::IMAGE_UNPULLED);
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_UNPULLED);
     assert_eq!(up.fake.credentials_asked().len(), 1);
     up.stop().await;
 }

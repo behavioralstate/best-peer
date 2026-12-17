@@ -1,12 +1,12 @@
-//! best-peer: one binary that puts a GPU host behind a BEST door.
+//! windlet-node: one binary that puts a GPU host behind a BEST door.
 //!
-//! The door is built against three abstractions the workspace owns, [`best_peer_gpu::Gpu`],
-//! [`best_peer_runtime::Runtime`] and [`best_peer_engine::Engine`]; which adapters stand behind them is decided here
+//! The door is built against three abstractions the workspace owns, [`windlet_node_gpu::Gpu`],
+//! [`windlet_node_runtime::Runtime`] and [`windlet_node_engine::Engine`]; which adapters stand behind them is decided here
 //! and nowhere else. The host's own CPU and memory are always a device; the container engine is Docker through its
-//! API, or the fakes when `BEST_PEER_RUNTIME=fake` (CI, a machine with no engine).
+//! API, or the fakes when `WINDLET_NODE_RUNTIME=fake` (CI, a machine with no engine).
 //!
-//! `best-peer` serves; `best-peer approve <code>` admits an agent that asked, on the word of whoever controls this
-//! machine, and `best-peer revoke <name>` takes a credential back. Every door hosts workspaces, the BEST tenants: an
+//! `windlet-node` serves; `windlet-node approve <code>` admits an agent that asked, on the word of whoever controls this
+//! machine, and `windlet-node revoke <name>` takes a credential back. Every door hosts workspaces, the BEST tenants: an
 //! identity creates one, invites others, and configures clouds in it, named pools of peers the same binary fronts and
 //! places on.
 
@@ -33,22 +33,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use best_peer_door::{Auth, Door, EventLog, Limits, LocalApprover, Pace, Streams};
-use best_peer_engine::Engine;
-use best_peer_gpu::Gpu;
-use best_peer_runtime::{Confinement, Runtime};
+use windlet_node_door::{Auth, Door, EventLog, Limits, LocalApprover, Pace, Streams};
+use windlet_node_engine::Engine;
+use windlet_node_gpu::Gpu;
+use windlet_node_runtime::{Confinement, Runtime};
 use lifecycle::{Confine, Images, Patience, Peer, Pull};
 use tls::Tls;
 use transport::{is_loopback, Cleartext};
 
-/// Where to listen, what to advertise and whether TLS serves it, from `BEST_PEER_LISTEN` (ip:port, default
-/// loopback), `BEST_PEER_ENDPOINT` (the consumer-facing base URL) and `BEST_PEER_TLS_CERT` with `BEST_PEER_TLS_KEY`
+/// Where to listen, what to advertise and whether TLS serves it, from `WINDLET_NODE_LISTEN` (ip:port, default
+/// loopback), `WINDLET_NODE_ENDPOINT` (the consumer-facing base URL) and `WINDLET_NODE_TLS_CERT` with `WINDLET_NODE_TLS_KEY`
 /// (the operator's certificate; an `https://` endpoint without them is served with one the peer makes). The endpoint
 /// defaults to the listen address only when that address is one a consumer can use: a peer listening on every
 /// interface has no address of its own to advertise, so it refuses to start until told what it is called. A
 /// cleartext endpoint is served on loopback alone, both where the peer listens and what it advertises: off it the
 /// credential would travel in the clear, so the peer refuses to start and says what to set, unless the operator said
-/// a VPN carries the hop (`BEST_PEER_CLEARTEXT=vpn`).
+/// a VPN carries the hop (`WINDLET_NODE_CLEARTEXT=vpn`).
 pub fn config(
     listen: Option<&str>,
     endpoint: Option<&str>,
@@ -59,18 +59,18 @@ pub fn config(
     let listen_text = listen.unwrap_or("127.0.0.1:7777");
     let listen: SocketAddr = listen_text
         .parse()
-        .map_err(|_| format!("BEST_PEER_LISTEN must be ip:port, not {listen_text:?}"))?;
+        .map_err(|_| format!("WINDLET_NODE_LISTEN must be ip:port, not {listen_text:?}"))?;
     let said = endpoint.is_some();
     let endpoint = match endpoint {
         Some(e) if e.starts_with("http://") || e.starts_with("https://") => e.trim_end_matches('/').to_string(),
         Some(e) => {
             return Err(format!(
-                "BEST_PEER_ENDPOINT must be a base URL, http:// or https://, not {e:?}"
+                "WINDLET_NODE_ENDPOINT must be a base URL, http:// or https://, not {e:?}"
             ))
         }
         None if listen.ip().is_unspecified() => {
             return Err(format!(
-                "BEST_PEER_LISTEN is {listen}, an address no consumer can reach: set BEST_PEER_ENDPOINT to the URL this peer is reached at"
+                "WINDLET_NODE_LISTEN is {listen}, an address no consumer can reach: set WINDLET_NODE_ENDPOINT to the URL this peer is reached at"
             ))
         }
         None if cert.is_some() => format!("https://{listen}"),
@@ -82,17 +82,17 @@ pub fn config(
     let endpoint_off = said && !is_loopback(host);
     if tls == Tls::Off && cleartext == Cleartext::Loopback && (listen_off || endpoint_off) {
         let named = if said {
-            "BEST_PEER_ENDPOINT is"
+            "WINDLET_NODE_ENDPOINT is"
         } else {
-            "the endpoint, from BEST_PEER_LISTEN, is"
+            "the endpoint, from WINDLET_NODE_LISTEN, is"
         };
         let off = match (listen_off, endpoint_off) {
-            (true, true) => format!("BEST_PEER_LISTEN is {listen} and the endpoint's host is {host}, neither loopback"),
-            (true, false) => format!("BEST_PEER_LISTEN is {listen}, not loopback"),
+            (true, true) => format!("WINDLET_NODE_LISTEN is {listen} and the endpoint's host is {host}, neither loopback"),
+            (true, false) => format!("WINDLET_NODE_LISTEN is {listen}, not loopback"),
             _ => format!("the endpoint's host is {host}, not loopback"),
         };
         return Err(format!(
-            "{named} {endpoint}, cleartext, and {off}: a credential would travel unencrypted. Make BEST_PEER_ENDPOINT https:// (the peer makes its own certificate, or serves BEST_PEER_TLS_CERT and BEST_PEER_TLS_KEY), keep both on loopback, or set BEST_PEER_CLEARTEXT=vpn when a VPN already encrypts the hop"
+            "{named} {endpoint}, cleartext, and {off}: a credential would travel unencrypted. Make WINDLET_NODE_ENDPOINT https:// (the peer makes its own certificate, or serves WINDLET_NODE_TLS_CERT and WINDLET_NODE_TLS_KEY), keep both on loopback, or set WINDLET_NODE_CLEARTEXT=vpn when a VPN already encrypts the hop"
         ));
     }
     Ok((listen, endpoint, tls))
@@ -101,8 +101,8 @@ pub fn config(
 /// The least host memory a container starts with: the container engine refuses less.
 const MIN_CONTAINER_MEMORY: u64 = 6 << 20;
 
-/// How the containers are confined, from `BEST_PEER_JOB_MEMORY` (default `4G`) and `BEST_PEER_JOB_PIDS` (default
-/// 4096) for a job, `BEST_PEER_ENGINE_MEMORY` (default none) and `BEST_PEER_ENGINE_PIDS` (default 4096) for an
+/// How the containers are confined, from `WINDLET_NODE_JOB_MEMORY` (default `4G`) and `WINDLET_NODE_JOB_PIDS` (default
+/// 4096) for a job, `WINDLET_NODE_ENGINE_MEMORY` (default none) and `WINDLET_NODE_ENGINE_PIDS` (default 4096) for an
 /// engine; `none` for a ceiling is no ceiling. These are ceilings and nothing else: a job never has a network, and
 /// capabilities, privileges and a job's filesystem are never opened by a variable.
 pub fn confine(
@@ -139,25 +139,25 @@ pub fn confine(
         }
     };
     let mut job = Confinement::default();
-    job.memory_bytes = memory("BEST_PEER_JOB_MEMORY", job_memory, job.memory_bytes)?;
-    job.pids = pids("BEST_PEER_JOB_PIDS", job_pids, 4096)?;
+    job.memory_bytes = memory("WINDLET_NODE_JOB_MEMORY", job_memory, job.memory_bytes)?;
+    job.pids = pids("WINDLET_NODE_JOB_PIDS", job_pids, 4096)?;
     let mut engine = Confinement::serving();
-    engine.memory_bytes = memory("BEST_PEER_ENGINE_MEMORY", engine_memory, None)?;
-    engine.pids = pids("BEST_PEER_ENGINE_PIDS", engine_pids, 4096)?;
+    engine.memory_bytes = memory("WINDLET_NODE_ENGINE_MEMORY", engine_memory, None)?;
+    engine.pids = pids("WINDLET_NODE_ENGINE_PIDS", engine_pids, 4096)?;
     let mut open_job = Confinement::serving();
     open_job.pids = job.pids;
     Ok(Confine { job, open_job, engine })
 }
 
-/// The peer's data directory: `BEST_PEER_DATA`, else `.best-peer` in the home directory. Never a relative path:
-/// the server and the operator's shell must resolve the same directory, or `best-peer approve` finds no token.
+/// The peer's data directory: `WINDLET_NODE_DATA`, else `.windlet-node` in the home directory. Never a relative path:
+/// the server and the operator's shell must resolve the same directory, or `windlet-node approve` finds no token.
 fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("BEST_PEER_DATA") {
+    if let Ok(d) = std::env::var("WINDLET_NODE_DATA") {
         return PathBuf::from(d);
     }
     match std::env::home_dir() {
-        Some(h) => h.join(".best-peer"),
-        None => fail("no home directory to keep the peer's data in: set BEST_PEER_DATA to an absolute path"),
+        Some(h) => h.join(".windlet-node"),
+        None => fail("no home directory to keep the peer's data in: set WINDLET_NODE_DATA to an absolute path"),
     }
 }
 
@@ -201,7 +201,7 @@ pub async fn peer(
     let p = Arc::new(p);
     p.register_holdings();
     // A store on this machine, over plain http on loopback (a test's, or a developer's), only when the operator says.
-    if std::env::var("BEST_PEER_STORE_CLEARTEXT").as_deref() == Ok("loopback") {
+    if std::env::var("WINDLET_NODE_STORE_CLEARTEXT").as_deref() == Ok("loopback") {
         p.allow_store_cleartext();
     }
     p.rebuild().await;
@@ -241,10 +241,10 @@ pub fn door(peer: Arc<Peer>, workspaces: Arc<workspace::Workspaces>, auth: Arc<A
 }
 
 /// What the workspaces of this door are built with: the root's endpoint and credentials, the data directory, the
-/// transport their clouds reach members through (HTTP with the trust `BEST_PEER_TRUST` adds, the PEM files of
+/// transport their clouds reach members through (HTTP with the trust `WINDLET_NODE_TRUST` adds, the PEM files of
 /// members' own certificates, and cleartext only where the peer's own rule allows it), the holdings every surface
 /// counts a share against, and the limits every surface holds a credential with a share to
-/// (`BEST_PEER_COMMANDS_PER_MINUTE`, `BEST_PEER_STREAMS_PER_CREDENTIAL`).
+/// (`WINDLET_NODE_COMMANDS_PER_MINUTE`, `WINDLET_NODE_STREAMS_PER_CREDENTIAL`).
 fn context(
     endpoint: &str,
     dir: &std::path::Path,
@@ -252,11 +252,11 @@ fn context(
     holdings: Arc<holdings::Holdings>,
     cleartext: Cleartext,
 ) -> workspace::Context {
-    let per_minute = commands_per_minute(std::env::var("BEST_PEER_COMMANDS_PER_MINUTE").ok().as_deref())
+    let per_minute = commands_per_minute(std::env::var("WINDLET_NODE_COMMANDS_PER_MINUTE").ok().as_deref())
         .unwrap_or_else(|why| fail(&why));
-    let streams = streams_per_credential(std::env::var("BEST_PEER_STREAMS_PER_CREDENTIAL").ok().as_deref())
+    let streams = streams_per_credential(std::env::var("WINDLET_NODE_STREAMS_PER_CREDENTIAL").ok().as_deref())
         .unwrap_or_else(|why| fail(&why));
-    let trust: Vec<PathBuf> = std::env::var("BEST_PEER_TRUST")
+    let trust: Vec<PathBuf> = std::env::var("WINDLET_NODE_TRUST")
         .ok()
         .map(|t| {
             t.split(',')
@@ -278,11 +278,11 @@ fn context(
             Pace::per_minute(per_minute),
             Streams::per_credential(streams),
         )),
-        store_cleartext: std::env::var("BEST_PEER_STORE_CLEARTEXT").as_deref() == Ok("loopback"),
+        store_cleartext: std::env::var("WINDLET_NODE_STORE_CLEARTEXT").as_deref() == Ok("loopback"),
     }
 }
 
-/// When a deploy or a job pulls its image, from `BEST_PEER_PULL`: unset, a reference by tag is pulled each time, since
+/// When a deploy or a job pulls its image, from `WINDLET_NODE_PULL`: unset, a reference by tag is pulled each time, since
 /// a tag may have moved, and one pinned by digest only when it is not held; `missing`, any image only when it is not
 /// held, for a host with no way to a registry, whose images were put there by hand.
 pub fn pull_rule(text: Option<&str>) -> Result<Pull, String> {
@@ -290,65 +290,65 @@ pub fn pull_rule(text: Option<&str>) -> Result<Pull, String> {
         None => Ok(Pull::Tags),
         Some("missing") => Ok(Pull::Missing),
         Some(t) => Err(format!(
-            "BEST_PEER_PULL is {t}: set it to missing, to pull an image only when Docker does not hold it, or leave it unset to pull a tag each time"
+            "WINDLET_NODE_PULL is {t}: set it to missing, to pull an image only when Docker does not hold it, or leave it unset to pull a tag each time"
         )),
     }
 }
 
-/// How many commands a credential may send a minute, from `BEST_PEER_COMMANDS_PER_MINUTE`: the door's default
+/// How many commands a credential may send a minute, from `WINDLET_NODE_COMMANDS_PER_MINUTE`: the door's default
 /// unless the operator says more or less; nothing is not a pace.
 pub fn commands_per_minute(text: Option<&str>) -> Result<u32, String> {
     match text.map(str::trim).filter(|t| !t.is_empty()) {
-        None => Ok(best_peer_door::pace::COMMANDS_PER_MINUTE),
+        None => Ok(windlet_node_door::pace::COMMANDS_PER_MINUTE),
         Some(t) => match t.parse::<u32>() {
             Ok(n) if n > 0 => Ok(n),
             _ => Err(format!(
-                "BEST_PEER_COMMANDS_PER_MINUTE is {t}: say how many commands a credential may send a minute, 1 or more"
+                "WINDLET_NODE_COMMANDS_PER_MINUTE is {t}: say how many commands a credential may send a minute, 1 or more"
             )),
         },
     }
 }
 
-/// How many event streams a credential with a share may hold open at once, from `BEST_PEER_STREAMS_PER_CREDENTIAL`:
+/// How many event streams a credential with a share may hold open at once, from `WINDLET_NODE_STREAMS_PER_CREDENTIAL`:
 /// the door's default unless the operator says more or less; a stream needs one at least.
 pub fn streams_per_credential(text: Option<&str>) -> Result<usize, String> {
     match text.map(str::trim).filter(|t| !t.is_empty()) {
-        None => Ok(best_peer_door::streams::STREAMS_PER_CREDENTIAL),
+        None => Ok(windlet_node_door::streams::STREAMS_PER_CREDENTIAL),
         Some(t) => match t.parse::<usize>() {
             Ok(n) if n > 0 => Ok(n),
             _ => Err(format!(
-                "BEST_PEER_STREAMS_PER_CREDENTIAL is {t}: say how many event streams a credential with a share may hold open at once, 1 or more"
+                "WINDLET_NODE_STREAMS_PER_CREDENTIAL is {t}: say how many event streams a credential with a share may hold open at once, 1 or more"
             )),
         },
     }
 }
 
-/// What `best-peer --help` prints: the commands, and the settings an operator reaches for first. The README's Run
+/// What `windlet-node --help` prints: the commands, and the settings an operator reaches for first. The README's Run
 /// section has every setting.
 const HELP: &str = "\
-best-peer: serves this machine's accelerators to agents through a BEST door.
+windlet-node: serves this machine's accelerators to agents through a BEST door.
 
 usage:
-  best-peer                    serve the door, with the settings below
-  best-peer approve <code> …   admit the agent that showed a person <code> (best-peer approve --help)
-  best-peer revoke <name>      take back every credential of a connection (best-peer revoke --help)
-  best-peer hold …             this machine's devices take no new work, for a while (best-peer hold --help)
-  best-peer release …          the devices held take work again (best-peer release --help)
-  best-peer member             join a door that places work on this machine, by dialling out (Linux; best-peer member --help)
-  best-peer --version          say which build this is
-  best-peer --help             this
+  windlet-node                    serve the door, with the settings below
+  windlet-node approve <code> …   admit the agent that showed a person <code> (windlet-node approve --help)
+  windlet-node revoke <name>      take back every credential of a connection (windlet-node revoke --help)
+  windlet-node hold …             this machine's devices take no new work, for a while (windlet-node hold --help)
+  windlet-node release …          the devices held take work again (windlet-node release --help)
+  windlet-node member             join a door that places work on this machine, by dialling out (Linux; windlet-node member --help)
+  windlet-node --version          say which build this is
+  windlet-node --help             this
 
 settings, as environment variables:
-  BEST_PEER_LISTEN     where the door listens (default 127.0.0.1:7777)
-  BEST_PEER_ENDPOINT   the base URL agents reach it at (default: the listen address)
-  BEST_PEER_DATA       the folder for the credentials, the event log and the certificate (default ~/.best-peer)
-  BEST_PEER_RUNTIME    docker (default), native (an Ollama already running here, no jobs or images) or fake (no engine)
-  BEST_PEER_GPU        nvml (default: the NVIDIA cards, through the driver), amdgpu (the AMD cards, with ROCm)
+  WINDLET_NODE_LISTEN     where the door listens (default 127.0.0.1:7777)
+  WINDLET_NODE_ENDPOINT   the base URL agents reach it at (default: the listen address)
+  WINDLET_NODE_DATA       the folder for the credentials, the event log and the certificate (default ~/.windlet-node)
+  WINDLET_NODE_RUNTIME    docker (default), native (an Ollama already running here, no jobs or images) or fake (no engine)
+  WINDLET_NODE_GPU        nvml (default: the NVIDIA cards, through the driver), amdgpu (the AMD cards, with ROCm)
                        or none (the CPU alone)
-  BEST_PEER_DISK_HELPER  the socket of best-peer-disk, which makes jobs' disks for a peer that may not mount
+  WINDLET_NODE_DISK_HELPER  the socket of windlet-node-disk, which makes jobs' disks for a peer that may not mount
                        (default: none; a peer run as root mounts them itself)
 
-Every setting, the sign-in and a first deploy: https://github.com/behavioralstate/best-peer#readme";
+Every setting, the sign-in and a first deploy: https://github.com/windlet-io/Windlet.Node#readme";
 
 /// Whether `args` ask for help, anywhere among them, since a command's help is read before its arguments are.
 fn asks_for_help(args: &[String]) -> bool {
@@ -364,10 +364,10 @@ fn main() {
         Some("hold") => hold(&args[1..]),
         Some("release") => release(&args[1..]),
         Some("member") => join_door(&args[1..]),
-        Some("--version" | "-V" | "version") => println!("best-peer {}", env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V" | "version") => println!("windlet-node {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h" | "help") => println!("{HELP}"),
         Some(other) => {
-            eprintln!("unknown command {other:?}: `best-peer --help` lists the commands");
+            eprintln!("unknown command {other:?}: `windlet-node --help` lists the commands");
             std::process::exit(2);
         }
     }
@@ -375,57 +375,57 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 fn join_door(args: &[String]) {
-    best_peer_member::cli::run(args)
+    windlet_node_member::cli::run(args)
 }
 
 #[cfg(not(target_os = "linux"))]
 fn join_door(_args: &[String]) {
-    eprintln!("best-peer member runs on Linux only: each placement runs in the closed box, which is Linux's");
+    eprintln!("windlet-node member runs on Linux only: each placement runs in the closed box, which is Linux's");
     std::process::exit(2);
 }
 
-/// The hardware the peer places workloads on, by `BEST_PEER_GPU`: `nvml` (the default) reads the NVIDIA cards
+/// The hardware the peer places workloads on, by `WINDLET_NODE_GPU`: `nvml` (the default) reads the NVIDIA cards
 /// through the driver's own library and refuses to start without it, since a GPU host that cannot see its cards is
 /// misconfigured; `amdgpu` reads the AMD cards the amdgpu driver runs and refuses to start without one or without
 /// ROCm; `none` says this host has no accelerator, and the CPU with the system memory is the one device. With cards,
 /// the host CPU is listed after them, so a CPU deploy is placed there too.
 fn accelerator(kind: Option<&str>) -> Result<Arc<dyn Gpu>, String> {
-    let host = best_peer_host::HostCpu::new();
+    let host = windlet_node_host::HostCpu::new();
     match kind {
         None | Some("nvml") => {
-            let cards = best_peer_nvml::NvmlGpu::init().map_err(|e| match e {
-                best_peer_gpu::GpuError::NoDriver(_) => {
-                    format!("{e}; this peer needs the NVIDIA driver, or BEST_PEER_GPU=none to serve on the CPU alone")
+            let cards = windlet_node_nvml::NvmlGpu::init().map_err(|e| match e {
+                windlet_node_gpu::GpuError::NoDriver(_) => {
+                    format!("{e}; this peer needs the NVIDIA driver, or WINDLET_NODE_GPU=none to serve on the CPU alone")
                 }
                 other => format!(
-                    "the NVIDIA driver is here but could not be used: {other}; fix that, or BEST_PEER_GPU=none serves on the CPU alone"
+                    "the NVIDIA driver is here but could not be used: {other}; fix that, or WINDLET_NODE_GPU=none serves on the CPU alone"
                 ),
             })?;
-            Ok(Arc::new(best_peer_gpu::Combined::new(vec![
+            Ok(Arc::new(windlet_node_gpu::Combined::new(vec![
                 Box::new(cards),
                 Box::new(host),
             ])))
         }
         Some("amdgpu") => {
-            let cards = best_peer_amdgpu::AmdGpu::init().map_err(|e| match e {
-                best_peer_gpu::GpuError::NoDriver(_) => format!(
-                    "{e}; BEST_PEER_GPU=amdgpu needs a card the amdgpu driver runs and ROCm installed, or BEST_PEER_GPU=none to serve on the CPU alone"
+            let cards = windlet_node_amdgpu::AmdGpu::init().map_err(|e| match e {
+                windlet_node_gpu::GpuError::NoDriver(_) => format!(
+                    "{e}; WINDLET_NODE_GPU=amdgpu needs a card the amdgpu driver runs and ROCm installed, or WINDLET_NODE_GPU=none to serve on the CPU alone"
                 ),
                 other => format!(
-                    "the AMD cards are here but could not be read: {other}; fix that, or BEST_PEER_GPU=none serves on the CPU alone"
+                    "the AMD cards are here but could not be read: {other}; fix that, or WINDLET_NODE_GPU=none serves on the CPU alone"
                 ),
             })?;
-            Ok(Arc::new(best_peer_gpu::Combined::new(vec![
+            Ok(Arc::new(windlet_node_gpu::Combined::new(vec![
                 Box::new(cards),
                 Box::new(host),
             ])))
         }
         Some("none") => Ok(Arc::new(host)),
-        Some(other) => Err(format!("BEST_PEER_GPU must be nvml, amdgpu or none, not {other:?}")),
+        Some(other) => Err(format!("WINDLET_NODE_GPU must be nvml, amdgpu or none, not {other:?}")),
     }
 }
 
-/// The store of models beside the registry, from `BEST_PEER_MODEL_STORE`: a directory the peer reads to find a
+/// The store of models beside the registry, from `WINDLET_NODE_MODEL_STORE`: a directory the peer reads to find a
 /// model in it, and the container engine mounts read-only into the engine that serves it, so it is the same path on
 /// both, which it is when they share a host. Only containers mount it: under `native` or `fake` the store would be
 /// ignored, so it is refused, as is a directory the peer cannot read.
@@ -435,18 +435,18 @@ pub fn model_store(text: Option<&str>, runtime: Option<&str>) -> Result<Option<S
     };
     if let Some(other) = runtime.map(str::trim).filter(|r| *r != "docker") {
         return Err(format!(
-            "BEST_PEER_MODEL_STORE is set with BEST_PEER_RUNTIME={other}, which mounts nothing: the store serves engines in containers, so unset it or run with BEST_PEER_RUNTIME=docker"
+            "WINDLET_NODE_MODEL_STORE is set with WINDLET_NODE_RUNTIME={other}, which mounts nothing: the store serves engines in containers, so unset it or run with WINDLET_NODE_RUNTIME=docker"
         ));
     }
     match std::fs::read_dir(store) {
         Ok(_) => Ok(Some(store.to_string())),
         Err(e) => Err(format!(
-            "BEST_PEER_MODEL_STORE is {store}, which the peer cannot read here ({e}): the peer looks for each model in the store before it starts an engine, so the store must be a directory at the same path for the peer and the container engine"
+            "WINDLET_NODE_MODEL_STORE is {store}, which the peer cannot read here ({e}): the peer looks for each model in the store before it starts an engine, so the store must be a directory at the same path for the peer and the container engine"
         )),
     }
 }
 
-/// The disk helper's socket, from `BEST_PEER_DISK_HELPER`: `best-peer-disk`, run by systemd as root, makes, releases
+/// The disk helper's socket, from `WINDLET_NODE_DISK_HELPER`: `windlet-node-disk`, run by systemd as root, makes, releases
 /// and removes jobs' disks for a peer that may not mount (behavioralstate/spec#169), in a directory it names itself.
 /// An absolute path, and for the Docker runtime alone, the one that makes disks.
 pub fn disk_helper(text: Option<&str>, runtime: Option<&str>) -> Result<Option<PathBuf>, String> {
@@ -455,20 +455,20 @@ pub fn disk_helper(text: Option<&str>, runtime: Option<&str>) -> Result<Option<P
     };
     if let Some(other) = runtime.map(str::trim).filter(|r| *r != "docker") {
         return Err(format!(
-            "BEST_PEER_DISK_HELPER is set with BEST_PEER_RUNTIME={other}, which makes no disk for a job: the helper serves the Docker runtime, so unset it or run with BEST_PEER_RUNTIME=docker"
+            "WINDLET_NODE_DISK_HELPER is set with WINDLET_NODE_RUNTIME={other}, which makes no disk for a job: the helper serves the Docker runtime, so unset it or run with WINDLET_NODE_RUNTIME=docker"
         ));
     }
     let socket = PathBuf::from(socket);
     if !socket.is_absolute() {
         return Err(format!(
-            "BEST_PEER_DISK_HELPER is {}, not an absolute path: name the helper's socket as its unit does, /run/best-peer-disk.sock",
+            "WINDLET_NODE_DISK_HELPER is {}, not an absolute path: name the helper's socket as its unit does, /run/windlet-node-disk.sock",
             socket.display()
         ));
     }
     Ok(Some(socket))
 }
 
-/// The container engine and the inference engine's client, by `BEST_PEER_RUNTIME`: `docker` (the default) talks to
+/// The container engine and the inference engine's client, by `WINDLET_NODE_RUNTIME`: `docker` (the default) talks to
 /// the Docker Engine on this host and refuses to start when it cannot; `native` deploys to engines already running
 /// on this host outside any container (an installed Ollama), with no jobs; `fake` serves the whole surface against
 /// the in-memory fakes, for CI and for a machine with no engine. Under `docker`, a job with inputs or outputs gets a
@@ -480,34 +480,34 @@ async fn engines(
     disks: PathBuf,
     helper: Option<PathBuf>,
 ) -> (Arc<dyn Runtime>, Arc<dyn Engine>) {
-    match std::env::var("BEST_PEER_RUNTIME").as_deref() {
+    match std::env::var("WINDLET_NODE_RUNTIME").as_deref() {
         Ok("native") => (
-            Arc::new(best_peer_native::NativeRuntime::new(engine_host)),
-            Arc::new(best_peer_engine_http::HttpEngine::new()),
+            Arc::new(windlet_node_native::NativeRuntime::new(engine_host)),
+            Arc::new(windlet_node_engine_http::HttpEngine::new()),
         ),
         Ok("fake") => {
-            tracing::warn!("BEST_PEER_RUNTIME=fake: no workload runs; the lifecycle is told but nothing happens");
+            tracing::warn!("WINDLET_NODE_RUNTIME=fake: no workload runs; the lifecycle is told but nothing happens");
             (
-                Arc::new(best_peer_runtime::Fake::new(vec![], vec![]).with_open_registry()),
-                Arc::new(best_peer_engine::Fake::new()),
+                Arc::new(windlet_node_runtime::Fake::new(vec![], vec![]).with_open_registry()),
+                Arc::new(windlet_node_engine::Fake::new()),
             )
         }
         Ok("docker") | Err(_) => {
-            let docker = best_peer_docker::DockerRuntime::connect(bind_ip)
+            let docker = windlet_node_docker::DockerRuntime::connect(bind_ip)
                 .await
                 .unwrap_or_else(|e| {
                     fail(&format!(
-                        "{e}; set BEST_PEER_RUNTIME=native to deploy to an engine already running here, or fake to serve without one"
+                        "{e}; set WINDLET_NODE_RUNTIME=native to deploy to an engine already running here, or fake to serve without one"
                     ))
                 });
             let docker = match helper {
                 Some(socket) => docker.with_disk_helper(socket),
                 None => docker.with_disks(disks),
             };
-            (Arc::new(docker), Arc::new(best_peer_engine_http::HttpEngine::new()))
+            (Arc::new(docker), Arc::new(windlet_node_engine_http::HttpEngine::new()))
         }
         Ok(other) => fail(&format!(
-            "BEST_PEER_RUNTIME must be docker, native or fake, not {other:?}"
+            "WINDLET_NODE_RUNTIME must be docker, native or fake, not {other:?}"
         )),
     }
 }
@@ -517,15 +517,15 @@ async fn serve() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    let cleartext = Cleartext::parse(std::env::var("BEST_PEER_CLEARTEXT").ok().as_deref()).unwrap_or_else(|why| {
+    let cleartext = Cleartext::parse(std::env::var("WINDLET_NODE_CLEARTEXT").ok().as_deref()).unwrap_or_else(|why| {
         eprintln!("{why}");
         std::process::exit(2);
     });
     let (listen, endpoint, tls) = match config(
-        std::env::var("BEST_PEER_LISTEN").ok().as_deref(),
-        std::env::var("BEST_PEER_ENDPOINT").ok().as_deref(),
-        std::env::var("BEST_PEER_TLS_CERT").ok().as_deref(),
-        std::env::var("BEST_PEER_TLS_KEY").ok().as_deref(),
+        std::env::var("WINDLET_NODE_LISTEN").ok().as_deref(),
+        std::env::var("WINDLET_NODE_ENDPOINT").ok().as_deref(),
+        std::env::var("WINDLET_NODE_TLS_CERT").ok().as_deref(),
+        std::env::var("WINDLET_NODE_TLS_KEY").ok().as_deref(),
         cleartext,
     ) {
         Ok(c) => c,
@@ -545,7 +545,7 @@ async fn serve() {
     let log = Arc::new(
         EventLog::open(&dir).unwrap_or_else(|e| fail(&format!("cannot keep the event log in {}: {e}", dir.display()))),
     );
-    if let Ok(members) = std::env::var("BEST_PEER_MEMBERS") {
+    if let Ok(members) = std::env::var("WINDLET_NODE_MEMBERS") {
         fail(&workspace::members_variable_replaced(&members));
     }
     let app = peer_app(&endpoint, &dir, log, auth, cleartext).await;
@@ -553,7 +553,7 @@ async fn serve() {
     let listener = std::net::TcpListener::bind(listen)
         .and_then(|l| l.set_nonblocking(true).map(|()| l))
         .unwrap_or_else(|e| fail(&format!("cannot listen on {listen}: {e}")));
-    // Where the door is and what it serves, for `best-peer approve` on this machine.
+    // Where the door is and what it serves, for `windlet-node approve` on this machine.
     tls::Record {
         listen,
         endpoint: endpoint.clone(),
@@ -570,11 +570,11 @@ async fn serve() {
         }
         Some(s) => tracing::info!(certificate = %s.file.display(), "https with the operator's certificate"),
         None if cleartext == Cleartext::Vpn => {
-            tracing::warn!(%endpoint, "cleartext, as BEST_PEER_CLEARTEXT=vpn says: credentials travel unencrypted to and from this peer, and only the VPN protects them")
+            tracing::warn!(%endpoint, "cleartext, as WINDLET_NODE_CLEARTEXT=vpn says: credentials travel unencrypted to and from this peer, and only the VPN protects them")
         }
         None => {}
     }
-    tracing::info!(%listen, %endpoint, data = %dir.display(), "best-peer is serving its door");
+    tracing::info!(%listen, %endpoint, data = %dir.display(), "windlet-node is serving its door");
     let handle = axum_server::Handle::new();
     // An open event stream never ends by itself, so a graceful stop would wait for it forever: a few seconds, then out.
     let stop = handle.clone();
@@ -599,7 +599,7 @@ fn cleartext_members_refused(members: &[(String, String, String, String)]) -> Op
         .map(|(ws, cloud, peer, endpoint)| format!("workspace {ws}, cloud {cloud}, peer {peer} at {endpoint}"))
         .collect();
     Some(format!(
-        "a cloud here has a member recorded at a cleartext endpoint off loopback, where its credential would travel unencrypted: {}. Send configure-cloud in that workspace naming the member by its https:// endpoint, or archive the cloud; to start meanwhile, set BEST_PEER_CLEARTEXT=vpn, which is what the cloud ran under, and only when a VPN carries the hop",
+        "a cloud here has a member recorded at a cleartext endpoint off loopback, where its credential would travel unencrypted: {}. Send configure-cloud in that workspace naming the member by its https:// endpoint, or archive the cloud; to start meanwhile, set WINDLET_NODE_CLEARTEXT=vpn, which is what the cloud ran under, and only when a VPN carries the hop",
         named.join("; ")
     ))
 }
@@ -613,62 +613,62 @@ async fn peer_app(
     auth: Arc<Auth>,
     cleartext: Cleartext,
 ) -> axum::Router {
-    let gpu = accelerator(std::env::var("BEST_PEER_GPU").ok().as_deref()).unwrap_or_else(|why| fail(&why));
+    let gpu = accelerator(std::env::var("WINDLET_NODE_GPU").ok().as_deref()).unwrap_or_else(|why| fail(&why));
     // The engines' ports are bound where the peer reaches them, whatever the door listens on: a prompt reaches an
     // engine through the door, with the door's credential. On this machine that is loopback; a container engine on
-    // another host (BEST_PEER_ENGINE_HOST not loopback) publishes them on that host's interfaces, as loopback there
+    // another host (WINDLET_NODE_ENGINE_HOST not loopback) publishes them on that host's interfaces, as loopback there
     // is not here.
-    let engine_host = std::env::var("BEST_PEER_ENGINE_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    let engine_host = std::env::var("WINDLET_NODE_ENGINE_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let bind_ip = if is_loopback(&engine_host) {
         "127.0.0.1"
     } else {
         "0.0.0.0"
     };
     let helper = disk_helper(
-        std::env::var("BEST_PEER_DISK_HELPER").ok().as_deref(),
-        std::env::var("BEST_PEER_RUNTIME").ok().as_deref(),
+        std::env::var("WINDLET_NODE_DISK_HELPER").ok().as_deref(),
+        std::env::var("WINDLET_NODE_RUNTIME").ok().as_deref(),
     )
     .unwrap_or_else(|why| fail(&why));
     let (runtime, engine) = engines(bind_ip, &engine_host, dir.join("disks"), helper).await;
     let images = Images {
-        ollama: std::env::var("BEST_PEER_OLLAMA_IMAGE").ok(),
-        vllm: std::env::var("BEST_PEER_VLLM_IMAGE").ok(),
+        ollama: std::env::var("WINDLET_NODE_OLLAMA_IMAGE").ok(),
+        vllm: std::env::var("WINDLET_NODE_VLLM_IMAGE").ok(),
         model_store: model_store(
-            std::env::var("BEST_PEER_MODEL_STORE").ok().as_deref(),
-            std::env::var("BEST_PEER_RUNTIME").ok().as_deref(),
+            std::env::var("WINDLET_NODE_MODEL_STORE").ok().as_deref(),
+            std::env::var("WINDLET_NODE_RUNTIME").ok().as_deref(),
         )
         .unwrap_or_else(|why| fail(&why)),
-        pull: pull_rule(std::env::var("BEST_PEER_PULL").ok().as_deref()).unwrap_or_else(|why| fail(&why)),
+        pull: pull_rule(std::env::var("WINDLET_NODE_PULL").ok().as_deref()).unwrap_or_else(|why| fail(&why)),
     };
     let seconds = |name: &str, default: u64| {
         Duration::from_secs(std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(default))
     };
     let patience = Patience {
-        ready: seconds("BEST_PEER_READY_SECONDS", 900),
-        load: seconds("BEST_PEER_LOAD_SECONDS", 3600),
+        ready: seconds("WINDLET_NODE_READY_SECONDS", 900),
+        load: seconds("WINDLET_NODE_LOAD_SECONDS", 3600),
         ..Patience::default()
     };
-    for gone in ["BEST_PEER_DEPLOYMENTS_PER_HOLDER", "BEST_PEER_JOBS_PER_HOLDER"] {
+    for gone in ["WINDLET_NODE_DEPLOYMENTS_PER_HOLDER", "WINDLET_NODE_JOBS_PER_HOLDER"] {
         if std::env::var_os(gone).is_some() {
             fail(&format!(
-                "{gone} is gone: how many deployments and jobs a credential runs at once is set when it is approved, best-peer approve <code> --deployments N --jobs N"
+                "{gone} is gone: how many deployments and jobs a credential runs at once is set when it is approved, windlet-node approve <code> --deployments N --jobs N"
             ));
         }
     }
     let holdings = Arc::new(holdings::Holdings::default());
     let confine = confine(
-        std::env::var("BEST_PEER_JOB_MEMORY").ok().as_deref(),
-        std::env::var("BEST_PEER_JOB_PIDS").ok().as_deref(),
-        std::env::var("BEST_PEER_ENGINE_MEMORY").ok().as_deref(),
-        std::env::var("BEST_PEER_ENGINE_PIDS").ok().as_deref(),
+        std::env::var("WINDLET_NODE_JOB_MEMORY").ok().as_deref(),
+        std::env::var("WINDLET_NODE_JOB_PIDS").ok().as_deref(),
+        std::env::var("WINDLET_NODE_ENGINE_MEMORY").ok().as_deref(),
+        std::env::var("WINDLET_NODE_ENGINE_PIDS").ok().as_deref(),
     )
     .unwrap_or_else(|why| fail(&why));
     let owner_use = availability::thresholds(
-        std::env::var("BEST_PEER_BUSY").ok().as_deref(),
-        std::env::var("BEST_PEER_BUSY_MEMORY").ok().as_deref(),
-        std::env::var("BEST_PEER_BUSY_UTILISATION").ok().as_deref(),
-        std::env::var("BEST_PEER_BUSY_AFTER").ok().as_deref(),
-        std::env::var("BEST_PEER_FREE_AFTER").ok().as_deref(),
+        std::env::var("WINDLET_NODE_BUSY").ok().as_deref(),
+        std::env::var("WINDLET_NODE_BUSY_MEMORY").ok().as_deref(),
+        std::env::var("WINDLET_NODE_BUSY_UTILISATION").ok().as_deref(),
+        std::env::var("WINDLET_NODE_BUSY_AFTER").ok().as_deref(),
+        std::env::var("WINDLET_NODE_FREE_AFTER").ok().as_deref(),
     )
     .unwrap_or_else(|why| fail(&why));
     match &owner_use {
@@ -677,9 +677,9 @@ async fn peer_app(
             utilisation_pct = t.utilisation_pct,
             busy_after_s = t.busy_after.as_secs(),
             free_after_s = t.free_after.as_secs(),
-            "a card the owner uses takes no new work: busy once processes not the peer's hold more than memory_bytes of it or more than utilisation_pct of its compute for busy_after_s, free after free_after_s under both; BEST_PEER_BUSY=off turns this off"
+            "a card the owner uses takes no new work: busy once processes not the peer's hold more than memory_bytes of it or more than utilisation_pct of its compute for busy_after_s, free after free_after_s under both; WINDLET_NODE_BUSY=off turns this off"
         ),
-        None => tracing::info!("BEST_PEER_BUSY=off: the owner's own use of a card is not watched, and only a hold makes it busy"),
+        None => tracing::info!("WINDLET_NODE_BUSY=off: the owner's own use of a card is not watched, and only a hold makes it busy"),
     }
     let peer = peer(
         endpoint,
@@ -703,7 +703,7 @@ async fn peer_app(
     let door = Arc::new(door(peer.clone(), workspaces.clone(), auth.clone()));
     // What the last run accepted and never completed is run now, before anyone can send more: at the root, then in
     // every workspace, whose clouds then start following their members.
-    best_peer_door::resume(&door).await;
+    windlet_node_door::resume(&door).await;
     workspaces.start().await;
     let n = workspaces.all().len();
     if n > 0 {
@@ -713,7 +713,7 @@ async fn peer_app(
         );
     }
     logged(
-        best_peer_door::router(door)
+        windlet_node_door::router(door)
             .merge(workspaces.router())
             .merge(availability::router(peer, auth)),
     )
@@ -721,7 +721,7 @@ async fn peer_app(
 
 /// Every request to the door, the workspaces' included, is one line in the log, as it arrived.
 fn logged(app: axum::Router) -> axum::Router {
-    app.layer(axum::middleware::from_fn(best_peer_door::router::access_log))
+    app.layer(axum::middleware::from_fn(windlet_node_door::router::access_log))
 }
 
 /// Serves `app` on `listener`, over TLS when a configuration is given, until `handle` says to stop.
@@ -787,7 +787,7 @@ fn parse_duration(text: &str) -> Result<Duration, String> {
     };
     match n.checked_mul(factor).map(Duration::from_secs) {
         Some(d) if d.is_zero() => Err(format!("{text:?} is not a span of time above zero")),
-        Some(d) if d <= best_peer_door::auth::MAX_EXPIRES => Ok(d),
+        Some(d) if d <= windlet_node_door::auth::MAX_EXPIRES => Ok(d),
         _ => Err(format!(
             "{text:?} is longer than a credential may be bounded to: 366d at most"
         )),
@@ -803,13 +803,13 @@ fn as_the_authority(path: &str, mut form: Vec<(&str, String)>) -> (u16, serde_js
         .map(|t| t.trim().to_string())
         .unwrap_or_else(|e| {
             fail(&format!(
-                "no admin token in {}: is the peer running on this machine with the same BEST_PEER_DATA? ({e})",
+                "no admin token in {}: is the peer running on this machine with the same WINDLET_NODE_DATA? ({e})",
                 dir.display()
             ))
         });
     let record = tls::Record::read(&dir).unwrap_or_else(|e| {
         fail(&format!(
-            "no record of a running peer in {}: is the peer running on this machine with the same BEST_PEER_DATA? ({e})",
+            "no record of a running peer in {}: is the peer running on this machine with the same WINDLET_NODE_DATA? ({e})",
             dir.display()
         ))
     });
@@ -835,10 +835,10 @@ fn as_the_authority(path: &str, mut form: Vec<(&str, String)>) -> (u16, serde_js
     (status.as_u16(), answer)
 }
 
-/// `best-peer revoke <name>`: takes back every live credential by that connection name or holder id, at once, with
+/// `windlet-node revoke <name>`: takes back every live credential by that connection name or holder id, at once, with
 /// this machine's admin token as the proof, the way `approve` admits.
 fn revoke(args: &[String]) {
-    const USAGE: &str = "usage: best-peer revoke <name> [--keep-running]: the connection name the agent signed in under, or the holder id get-workloads and the events show; its orders that wait, its jobs and its deployments end with it, unless --keep-running leaves them as they are";
+    const USAGE: &str = "usage: windlet-node revoke <name> [--keep-running]: the connection name the agent signed in under, or the holder id get-workloads and the events show; its orders that wait, its jobs and its deployments end with it, unless --keep-running leaves them as they are";
     if asks_for_help(args) {
         println!("{USAGE}");
         return;
@@ -885,12 +885,12 @@ fn revoke(args: &[String]) {
 /// never holds the card for good.
 const WHILE_AT_MOST: Duration = Duration::from_secs(12 * 3600);
 
-/// `best-peer hold`: the person at the machine takes its devices back from new work, every one or those named,
-/// until a time, for a span, while one of their processes runs, or until `best-peer release`; with `--now`, what
+/// `windlet-node hold`: the person at the machine takes its devices back from new work, every one or those named,
+/// until a time, for a span, while one of their processes runs, or until `windlet-node release`; with `--now`, what
 /// runs on them ends too. With `--while`, this command stays and releases the hold when the process exits or on
 /// Ctrl-C: the peer never learns the process.
 fn hold(args: &[String]) {
-    const USAGE: &str = "usage: best-peer hold [--device <id>]... [--for 2h | --until <time>] [--while <pid>] [--now] [--reason <text>]: the devices to hold, as get-hardware-state names them (every one, the CPU included, when none is named); how long, or until when (RFC 3339), with no end until best-peer release when neither is said; while a process of yours runs, staying here and releasing when it exits or on Ctrl-C, twelve hours at most unless --for or --until says otherwise; --now ends what runs on them as well, each told to its holder; a reason, one line, read by every approved client";
+    const USAGE: &str = "usage: windlet-node hold [--device <id>]... [--for 2h | --until <time>] [--while <pid>] [--now] [--reason <text>]: the devices to hold, as get-hardware-state names them (every one, the CPU included, when none is named); how long, or until when (RFC 3339), with no end until windlet-node release when neither is said; while a process of yours runs, staying here and releasing when it exits or on Ctrl-C, twelve hours at most unless --for or --until says otherwise; --now ends what runs on them as well, each told to its holder; a reason, one line, read by every approved client";
     if asks_for_help(args) {
         println!("{USAGE}");
         return;
@@ -962,7 +962,7 @@ fn hold(args: &[String]) {
         .collect();
     let end = match answer["until"].as_str() {
         Some(u) => format!("until {u}"),
-        None => "until best-peer release".to_string(),
+        None => "until windlet-node release".to_string(),
     };
     println!("held {} {end}: they take no new work", held.join(", "));
     for e in answer["ended"].as_array().into_iter().flatten() {
@@ -1007,10 +1007,10 @@ fn hold(args: &[String]) {
     }
 }
 
-/// `best-peer release`: the devices take work again, every one held or those named.
+/// `windlet-node release`: the devices take work again, every one held or those named.
 fn release(args: &[String]) {
     const USAGE: &str =
-        "usage: best-peer release [--device <id>]...: the devices to release, every one held when none is named";
+        "usage: windlet-node release [--device <id>]...: the devices to release, every one held when none is named";
     if asks_for_help(args) {
         println!("{USAGE}");
         return;
@@ -1104,15 +1104,15 @@ fn watch_process(pid: i32) -> std::pin::Pin<Box<dyn std::future::Future<Output =
 #[cfg(not(target_os = "linux"))]
 fn watch_process(pid: i32) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     fail(&format!(
-        "--while {pid}: watching a process needs Linux; hold with --for or --until and release with best-peer release"
+        "--while {pid}: watching a process needs Linux; hold with --for or --until and release with windlet-node release"
     ))
 }
 
-/// `best-peer approve <code>`: presents this machine's admin token to the peer running on it, for the code the
+/// `windlet-node approve <code>`: presents this machine's admin token to the peer running on it, for the code the
 /// person was shown. The token goes to the listen address only, never to the public endpoint, and over TLS to the
 /// certificate the peer serves and no other, when it serves one.
 fn approve(args: &[String]) {
-    const USAGE: &str = "usage: best-peer approve <code> [--may deploy,jobs,prompt,workspaces,metrics | all] [--memory 40G] [--deployments N] [--jobs N] [--workspaces N] [--open-jobs] [--expires 8h] [--accelerators-only]: the code the agent showed the person; what the credential may do (all when not said; metrics alone reads the door's /metrics and sends nothing, for a collector); the most device memory its workloads may hold together (no share when not said); how many deployments and jobs it may run at once across the door (no count when not said); how many workspaces it may own at once, with the workspaces scope (8 when not said); with a share, whether its jobs leave the closed box (no network, a ceiling on host memory) a tenant's job gets; how long the credential lasts, 366d at most, and 8h at most for a session credential (the agent's choice when not said); whether it sees and uses the accelerators alone, never the host's CPU";
+    const USAGE: &str = "usage: windlet-node approve <code> [--may deploy,jobs,prompt,workspaces,metrics | all] [--memory 40G] [--deployments N] [--jobs N] [--workspaces N] [--open-jobs] [--expires 8h] [--accelerators-only]: the code the agent showed the person; what the credential may do (all when not said; metrics alone reads the door's /metrics and sends nothing, for a collector); the most device memory its workloads may hold together (no share when not said); how many deployments and jobs it may run at once across the door (no count when not said); how many workspaces it may own at once, with the workspaces scope (8 when not said); with a share, whether its jobs leave the closed box (no network, a ceiling on host memory) a tenant's job gets; how long the credential lasts, 366d at most, and 8h at most for a session credential (the agent's choice when not said); whether it sees and uses the accelerators alone, never the host's CPU";
     if asks_for_help(args) {
         println!("{USAGE}");
         return;
@@ -1247,8 +1247,8 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{header, Request, StatusCode};
-    use best_peer_door::{Envelope, FakeApprover, Filter};
-    use best_peer_runtime::{ContainerId, Network};
+    use windlet_node_door::{Envelope, FakeApprover, Filter};
+    use windlet_node_runtime::{ContainerId, Network};
     use futures::StreamExt;
     use http_body_util::BodyExt;
 
@@ -1282,7 +1282,7 @@ mod tests {
         }
         if !std::path::Path::new("/opt/rocm/.info/version").exists() {
             match accelerator(Some("amdgpu")) {
-                Err(why) => assert!(why.contains("or BEST_PEER_GPU=none"), "{why}"),
+                Err(why) => assert!(why.contains("or WINDLET_NODE_GPU=none"), "{why}"),
                 Ok(_) => panic!("a host without ROCm was accepted"),
             }
         }
@@ -1296,9 +1296,9 @@ mod tests {
     struct Bed {
         door: Arc<Door>,
         peer: Arc<Peer>,
-        gpu: Arc<best_peer_gpu::Fake>,
-        runtime: Arc<best_peer_runtime::Fake>,
-        engine: Arc<best_peer_engine::Fake>,
+        gpu: Arc<windlet_node_gpu::Fake>,
+        runtime: Arc<windlet_node_runtime::Fake>,
+        engine: Arc<windlet_node_engine::Fake>,
         app: axum::Router,
         key: String,
         /// The data directory the door's workspaces live under, kept for as long as the bed.
@@ -1306,23 +1306,23 @@ mod tests {
     }
 
     /// One 24 GiB CUDA card.
-    fn card() -> Arc<best_peer_gpu::Fake> {
+    fn card() -> Arc<windlet_node_gpu::Fake> {
         Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4")),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4")),
         )
     }
 
     /// A peer over the fakes: the hardware given, a registry that serves the engines' images, and a signed-in
     /// agent. `log` carries a previous run's log across a restart.
-    async fn bed(gpu: Arc<best_peer_gpu::Fake>, log: Arc<EventLog>, runtime: Arc<best_peer_runtime::Fake>) -> Bed {
+    async fn bed(gpu: Arc<windlet_node_gpu::Fake>, log: Arc<EventLog>, runtime: Arc<windlet_node_runtime::Fake>) -> Bed {
         let engine_host = "engines.local";
         bed_with(
             gpu,
             log,
             runtime,
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             engine_host,
             None,
         )
@@ -1408,10 +1408,10 @@ mod tests {
     /// The same, with the inference engine given too, and the credentials of a previous run when this bed is a
     /// restart: on a host `Auth::open` reads them back from disk.
     async fn bed_with(
-        gpu: Arc<best_peer_gpu::Fake>,
+        gpu: Arc<windlet_node_gpu::Fake>,
         log: Arc<EventLog>,
-        runtime: Arc<best_peer_runtime::Fake>,
-        engine: Arc<best_peer_engine::Fake>,
+        runtime: Arc<windlet_node_runtime::Fake>,
+        engine: Arc<windlet_node_engine::Fake>,
         engine_host: &str,
         auth: Option<Arc<Auth>>,
     ) -> Bed {
@@ -1420,10 +1420,10 @@ mod tests {
 
     /// The same, with the operator's say over the engines and on pulling.
     async fn bed_imaging(
-        gpu: Arc<best_peer_gpu::Fake>,
+        gpu: Arc<windlet_node_gpu::Fake>,
         log: Arc<EventLog>,
-        runtime: Arc<best_peer_runtime::Fake>,
-        engine: Arc<best_peer_engine::Fake>,
+        runtime: Arc<windlet_node_runtime::Fake>,
+        engine: Arc<windlet_node_engine::Fake>,
         engine_host: &str,
         auth: Option<Arc<Auth>>,
         images: Images,
@@ -1434,22 +1434,22 @@ mod tests {
     /// The same, finding when the owner uses a card with these thresholds.
     #[allow(clippy::too_many_arguments)]
     async fn bed_owned(
-        gpu: Arc<best_peer_gpu::Fake>,
+        gpu: Arc<windlet_node_gpu::Fake>,
         log: Arc<EventLog>,
-        runtime: Arc<best_peer_runtime::Fake>,
-        engine: Arc<best_peer_engine::Fake>,
+        runtime: Arc<windlet_node_runtime::Fake>,
+        engine: Arc<windlet_node_engine::Fake>,
         engine_host: &str,
         auth: Option<Arc<Auth>>,
         images: Images,
         owner_use: Option<availability::Thresholds>,
     ) -> Bed {
         for image in [
-            best_peer_engine::OLLAMA_IMAGE,
-            best_peer_engine::VLLM_IMAGE,
+            windlet_node_engine::OLLAMA_IMAGE,
+            windlet_node_engine::VLLM_IMAGE,
             "busybox",
             "ollama/ollama:0.6",
         ] {
-            runtime.registry_has(best_peer_runtime::ImageRef(image.into()));
+            runtime.registry_has(windlet_node_runtime::ImageRef(image.into()));
         }
         let holdings = Arc::new(holdings::Holdings::default());
         let peer = peer(
@@ -1490,8 +1490,8 @@ mod tests {
             log,
         );
         let door = Arc::new(super::door(peer.clone(), workspaces.clone(), auth.clone()));
-        best_peer_door::resume(&door).await;
-        let app = best_peer_door::router(door.clone())
+        windlet_node_door::resume(&door).await;
+        let app = windlet_node_door::router(door.clone())
             .merge(workspaces.router())
             .merge(availability::router(peer.clone(), auth.clone()));
         let key = key(&app).await;
@@ -1511,7 +1511,7 @@ mod tests {
         bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await
     }
@@ -1524,7 +1524,7 @@ mod tests {
         key_with(app, None, None).await
     }
 
-    /// A credential approved with `may` and `memory`, as `best-peer approve --may --memory` would.
+    /// A credential approved with `may` and `memory`, as `windlet-node approve --may --memory` would.
     async fn key_with(app: &axum::Router, may: Option<&str>, memory: Option<u64>) -> String {
         key_full(app, may, memory, None, None, &[]).await
     }
@@ -1543,7 +1543,7 @@ mod tests {
         .await
     }
 
-    /// The same, its jobs opened by the approver when `open_jobs`, as `best-peer approve --open-jobs` would.
+    /// The same, its jobs opened by the approver when `open_jobs`, as `windlet-node approve --open-jobs` would.
     async fn key_opened(app: &axum::Router, may: Option<&str>, memory: Option<u64>, open_jobs: bool) -> String {
         let opened = [("open_jobs", "true")];
         key_full(app, may, memory, None, None, if open_jobs { &opened } else { &[] }).await
@@ -1560,7 +1560,7 @@ mod tests {
         key_full(app, may, memory, deployments, jobs, &[]).await
     }
 
-    /// A credential approved with all of `best-peer approve`'s words: `may`, `memory`, the counts, and the approval
+    /// A credential approved with all of `windlet-node approve`'s words: `may`, `memory`, the counts, and the approval
     /// form's other fields as `more` names them (`open_jobs`, `accelerators_only`, `workspaces`).
     async fn key_full(
         app: &axum::Router,
@@ -1764,7 +1764,7 @@ mod tests {
     }
 
     async fn revoke_by_operator(bed: &Bed, key: &str, keep_running: bool) -> Value {
-        let holder = best_peer_door::auth::holder_of_hash(&best_peer_door::auth::hash_key(key));
+        let holder = windlet_node_door::auth::holder_of_hash(&windlet_node_door::auth::hash_key(key));
         let mut fields = vec![("name", holder.as_str()), ("proof", "ok")];
         if keep_running {
             fields.push(("keep_running", "true"));
@@ -1783,7 +1783,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let job = |gb: u64, more: Value| {
@@ -1867,7 +1867,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let deploy = json!({ "model": "qwen3:0.6b", "engine": "ollama", "memory_bytes": 2 * GB });
@@ -1953,7 +1953,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let taken = key_with(&bed.app, Some("jobs"), None).await;
@@ -1993,7 +1993,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let taken = key_with(&bed.app, Some("jobs"), None).await;
@@ -2027,7 +2027,7 @@ mod tests {
     #[tokio::test]
     async fn a_job_the_engine_did_not_stop_at_the_revoke_is_stopped_after_a_restart() {
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let bed = bed(card(), log.clone(), runtime.clone()).await;
         let taken = key_with(&bed.app, Some("jobs"), None).await;
         let kept = key_with(&bed.app, Some("jobs"), None).await;
@@ -2051,7 +2051,7 @@ mod tests {
             card(),
             log,
             runtime,
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(auth),
         )
@@ -2072,7 +2072,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let gate = bed.runtime.hold_pulls();
@@ -2099,7 +2099,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let end = |id: &'static str, code: i64, words: &'static str| {
@@ -2168,7 +2168,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         // 20 of the card's 24 GiB, as before: no wait asked for, no JobQueued.
@@ -2227,8 +2227,8 @@ mod tests {
         bed_owned(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
             Images::default(),
@@ -2241,7 +2241,7 @@ mod tests {
     fn owner_runs(bed: &Bed, processes: &[(u32, u64, u8)]) {
         let ps = processes
             .iter()
-            .map(|&(pid, gb, pct)| best_peer_gpu::Process {
+            .map(|&(pid, gb, pct)| windlet_node_gpu::Process {
                 pid,
                 memory_bytes: Some(gb * GB),
                 utilisation_pct: Some(pct),
@@ -2250,7 +2250,7 @@ mod tests {
         bed.gpu.set_usage(&"gpu-0".into(), ps).unwrap();
     }
 
-    /// What the person at the machine posts to `path` with `fields` and the admin token `ok`, as `best-peer hold` and
+    /// What the person at the machine posts to `path` with `fields` and the admin token `ok`, as `windlet-node hold` and
     /// `release` do.
     async fn as_owner(app: &axum::Router, path: &str, fields: &[(&str, &str)]) -> (StatusCode, Value) {
         as_owner_proving(app, path, "ok", fields).await
@@ -2454,7 +2454,7 @@ mod tests {
         let bed = bed(
             card(),
             log.clone(),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let tenant = key_with(&bed.app, Some("jobs"), Some(8 * GB)).await;
@@ -2527,8 +2527,8 @@ mod tests {
         let again = bed_with(
             card(),
             log.clone(),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(bed.door.auth.clone()),
         )
@@ -2557,15 +2557,15 @@ mod tests {
     #[tokio::test]
     async fn a_hold_with_no_device_holds_the_whole_machine_and_one_whose_end_has_come_holds_nothing() {
         let host = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
-                .with_device(best_peer_gpu::Fake::host_cpu("cpu", 64)),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
+                .with_device(windlet_node_gpu::Fake::host_cpu("cpu", 64)),
         );
         let bed = bed(
             host,
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let until = (time::OffsetDateTime::now_utc() + Duration::from_secs(1))
@@ -2756,15 +2756,15 @@ mod tests {
     #[tokio::test]
     async fn a_held_cpu_takes_no_job_with_no_device_and_a_hold_now_ends_one() {
         let host = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
-                .with_device(best_peer_gpu::Fake::host_cpu("cpu", 64)),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
+                .with_device(windlet_node_gpu::Fake::host_cpu("cpu", 64)),
         );
         let bed = bed(
             host,
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let plain = json!({ "image": "busybox" });
@@ -2833,7 +2833,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         // A job with a deadline runs, and is stopped once past it.
@@ -2883,7 +2883,7 @@ mod tests {
     #[tokio::test]
     async fn an_order_that_waits_on_a_peer_is_held_across_a_restart_and_starts_when_its_device_frees() {
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let first = bed(card(), log.clone(), runtime.clone()).await;
         let (s, b) = run_on(&first, "j1", 20, json!({})).await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
@@ -2902,7 +2902,7 @@ mod tests {
             card(),
             log.clone(),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(credentials),
         )
@@ -2923,7 +2923,7 @@ mod tests {
     #[tokio::test]
     async fn an_order_that_waited_starts_after_a_restart_when_the_job_in_its_way_ended_while_the_peer_was_down() {
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let first = bed(card(), log.clone(), runtime.clone()).await;
         let (s, b) = run_on(&first, "j1", 20, json!({})).await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
@@ -2945,7 +2945,7 @@ mod tests {
             card(),
             log.clone(),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(credentials),
         )
@@ -2961,7 +2961,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let (s, b) = run_on(&bed, "j1", 20, json!({})).await;
@@ -3006,7 +3006,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let (s, b) = run_on(&bed, "j1", 20, json!({})).await;
@@ -3056,7 +3056,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         // As after a restart between its JobQueued and its JobStarted: the fold holds it, and nothing was promised.
@@ -3136,18 +3136,18 @@ mod tests {
             down.insert(endpoint.to_string(), switchboard.connect(endpoint, bed.app.clone()));
             beds.push(bed);
         }
-        let cpu = best_peer_gpu::Device {
-            compute: vec![best_peer_gpu::Compute::Cpu],
-            ..best_peer_gpu::Fake::cuda_card("cpu-0", "Host", 16, "0")
+        let cpu = windlet_node_gpu::Device {
+            compute: vec![windlet_node_gpu::Compute::Cpu],
+            ..windlet_node_gpu::Fake::cuda_card("cpu-0", "Host", 16, "0")
         };
         let holdings = Arc::new(holdings::Holdings::default());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec![], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec![], vec![]));
         let peer = peer(
             EP,
             "engines.local",
-            Arc::new(best_peer_gpu::Fake::new().with_device(cpu)),
+            Arc::new(windlet_node_gpu::Fake::new().with_device(cpu)),
             runtime,
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             log.clone(),
             Images::default(),
             Patience::default(),
@@ -3174,9 +3174,9 @@ mod tests {
             log.clone(),
         );
         let door = Arc::new(super::door(peer.clone(), workspaces.clone(), auth.clone()));
-        best_peer_door::resume(&door).await;
+        windlet_node_door::resume(&door).await;
         workspaces.start().await;
-        let app = best_peer_door::router(door).merge(workspaces.router());
+        let app = windlet_node_door::router(door).merge(workspaces.router());
         let key = key(&app).await;
         Site {
             app,
@@ -3310,18 +3310,18 @@ mod tests {
         let a = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let small = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
         );
         let b = bed(
             small,
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         (a, b)
@@ -3366,28 +3366,28 @@ mod tests {
     // ----- the menu ------------------------------------------------------------------------------------------------
 
     /// A member whose one card is `gb` GiB of CUDA `cuda`, holding jobs to their slices as `slicing` says.
-    async fn member_with(name: &str, gb: u64, cuda: &str, slicing: best_peer_gpu::Slicing) -> Bed {
-        let mut card = best_peer_gpu::Fake::cuda_card("gpu-0", name, gb, cuda);
+    async fn member_with(name: &str, gb: u64, cuda: &str, slicing: windlet_node_gpu::Slicing) -> Bed {
+        let mut card = windlet_node_gpu::Fake::cuda_card("gpu-0", name, gb, cuda);
         card.slicing = slicing;
         bed(
-            Arc::new(best_peer_gpu::Fake::new().with_driver("fake 1.0").with_device(card)),
+            Arc::new(windlet_node_gpu::Fake::new().with_driver("fake 1.0").with_device(card)),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await
     }
 
     /// A member whose one card MIG splits into `instances`, each `(id, profile, GiB)`: the instances are its devices.
     async fn member_split(card: &str, instances: &[(&str, &str, u64)]) -> Bed {
-        let mut gpu = best_peer_gpu::Fake::new().with_driver("fake 1.0");
+        let mut gpu = windlet_node_gpu::Fake::new().with_driver("fake 1.0");
         for (id, profile, gb) in instances {
-            gpu = gpu.with_device(best_peer_gpu::Fake::mig_instance(id, card, profile, *gb, "13.0"));
+            gpu = gpu.with_device(windlet_node_gpu::Fake::mig_instance(id, card, profile, *gb, "13.0"));
         }
         let ids = instances.iter().map(|(id, _, _)| (*id).into()).collect();
         bed(
             Arc::new(gpu),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(ids, vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(ids, vec![])),
         )
         .await
     }
@@ -3407,7 +3407,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_size_is_not_available_now_while_its_only_card_is_its_owners_and_its_order_waits_for_the_release() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let key_a = a.key.clone();
         let site = site(vec![(A, a)]).await;
         let ws = site.workspace("c1", "Research").await;
@@ -3449,8 +3449,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_cloud_sells_by_its_menu_and_an_order_by_size_goes_where_its_floors_are_met_told_in_size_terms() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
-        let b = member_with("Card B", 48, "12.8", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
+        let b = member_with("Card B", 48, "12.8", windlet_node_gpu::Slicing::None).await;
         let (key_a, key_b) = (a.key.clone(), b.key.clone());
         let site = site(vec![(A, a), (B, b)]).await;
         let ws = site.workspace("c1", "Research").await;
@@ -3550,7 +3550,7 @@ mod tests {
             "no card is named: {events:#?}"
         );
         // The log keeps the device, for the cloud's own count of what is held.
-        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&best_peer_door::Filter {
+        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&windlet_node_door::Filter {
             correlation_id: Some("j1".into()),
             ..Default::default()
         });
@@ -3703,7 +3703,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_size_queued_again_after_its_member_was_lost_is_placed_again_on_the_device_it_held_whole() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let key_a = a.key.clone();
         let site = site(vec![(A, a)]).await;
         let ws = site.workspace("c1", "Research").await;
@@ -3735,7 +3735,7 @@ mod tests {
         lab.reconcile().await;
         lab.step(later(0)).await;
         site.events_n(&ws, "w1", "JobStarted", 2).await;
-        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&best_peer_door::Filter {
+        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&windlet_node_door::Filter {
             correlation_id: Some("w1".into()),
             ..Default::default()
         });
@@ -3746,7 +3746,7 @@ mod tests {
 
     #[tokio::test]
     async fn sizes_run_at_once_on_the_mig_instances_of_one_card_each_taken_whole_and_a_whole_card_holds_one() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let b = member_split(
             "A100",
             &[
@@ -3810,7 +3810,7 @@ mod tests {
             assert_eq!(data["receipt"]["size"], size, "{started:#?}");
             assert!(data.get("device").is_none(), "{data}");
         }
-        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&best_peer_door::Filter {
+        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&windlet_node_door::Filter {
             r#type: Some("JobPlaced".into()),
             ..Default::default()
         });
@@ -3882,12 +3882,12 @@ mod tests {
     #[tokio::test]
     async fn what_a_member_says_of_the_device_an_order_by_size_went_to_is_told_in_the_sizes_terms() {
         // The instance the member reports cannot be handed to a container: its engine says so, naming it.
-        let mut gpu = best_peer_gpu::Fake::new().with_driver("fake 1.0");
-        gpu = gpu.with_device(best_peer_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
+        let mut gpu = windlet_node_gpu::Fake::new().with_driver("fake 1.0");
+        gpu = gpu.with_device(windlet_node_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
         let b = bed(
             Arc::new(gpu),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec![], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec![], vec![])),
         )
         .await;
         let key_b = b.key.clone();
@@ -3918,7 +3918,7 @@ mod tests {
             "the member named the device, told as its device: {served:#?}"
         );
         // The log keeps what the cloud told, and the cloud's log the device it placed on.
-        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&best_peer_door::Filter {
+        let (kept, _) = site.workspaces.get(&ws).unwrap().log.list(&windlet_node_door::Filter {
             correlation_id: Some("s1".into()),
             ..Default::default()
         });
@@ -3930,11 +3930,11 @@ mod tests {
     #[tokio::test]
     async fn a_relayed_failure_of_an_order_by_size_that_quotes_its_device_is_told_in_the_sizes_terms() {
         // The member takes the order, then its engine refuses the start in words that name the instance.
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["MIG-1".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["MIG-1".into()], vec![]));
         runtime.refuse_starts("could not select device driver \"nvidia\" for MIG-1");
-        let gpu = best_peer_gpu::Fake::new()
+        let gpu = windlet_node_gpu::Fake::new()
             .with_driver("fake 1.0")
-            .with_device(best_peer_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
+            .with_device(windlet_node_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
         let b = bed(Arc::new(gpu), Arc::new(EventLog::ephemeral()), runtime).await;
         let (key_b, member_log) = (b.key.clone(), b.peer.log.clone());
         let site = site(vec![(B, b)]).await;
@@ -3964,7 +3964,7 @@ mod tests {
             "{served:#?}"
         );
         // It was the member's own words, relayed: the member's log has them whole.
-        let (theirs, _) = member_log.list(&best_peer_door::Filter {
+        let (theirs, _) = member_log.list(&windlet_node_door::Filter {
             r#type: Some("JobFailed".into()),
             ..Default::default()
         });
@@ -3978,7 +3978,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_device_a_size_holds_whole_and_the_menu_are_held_across_a_restart() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let key_a = a.key.clone();
         let data = Arc::new(tempfile::tempdir().unwrap());
         let log = Arc::new(EventLog::ephemeral());
@@ -4038,7 +4038,7 @@ mod tests {
 
     /// A cloud `lab` of one member with one 24 GiB card, held whole, selling `small` at `price` a second in EUR.
     async fn priced_site(price: f64) -> (Site, String) {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let key_a = a.key.clone();
         let site = site(vec![(A, a)]).await;
         let ws = site.workspace("c1", "Research").await;
@@ -4322,7 +4322,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_cap_and_the_orders_it_counts_are_held_across_a_restart() {
-        let a = member_with("Card A", 24, "12.4", best_peer_gpu::Slicing::None).await;
+        let a = member_with("Card A", 24, "12.4", windlet_node_gpu::Slicing::None).await;
         let key_a = a.key.clone();
         let data = Arc::new(tempfile::tempdir().unwrap());
         let log = Arc::new(EventLog::ephemeral());
@@ -4498,12 +4498,12 @@ mod tests {
     #[tokio::test]
     async fn forget_removes_a_prompts_content_and_keeps_its_envelope_on_a_page_the_stream_and_a_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let bed = bed_with(
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -4607,7 +4607,7 @@ mod tests {
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
             runtime,
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -4625,8 +4625,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -4672,8 +4672,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -4763,8 +4763,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -4860,7 +4860,7 @@ mod tests {
             let log = member.peer.log.clone();
             let mut gone = false;
             for _ in 0..400 {
-                let (events, _) = log.list(&best_peer_door::Filter::default());
+                let (events, _) = log.list(&windlet_node_door::Filter::default());
                 if !serde_json::to_string(&events).unwrap().contains("secret") {
                     gone = true;
                     break;
@@ -4877,8 +4877,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -5080,7 +5080,7 @@ mod tests {
         let member_log = site.members[0].peer.log.clone();
         let mut gone = false;
         for _ in 0..400 {
-            let (events, _) = member_log.list(&best_peer_door::Filter::default());
+            let (events, _) = member_log.list(&windlet_node_door::Filter::default());
             if !serde_json::to_string(&events).unwrap().contains("secret") {
                 gone = true;
                 break;
@@ -5118,7 +5118,7 @@ mod tests {
         site.events(&ws, "p1", "PromptAnswered").await;
         let member_log = site.members[0].peer.log.clone();
         let held = |log: &EventLog| {
-            let (events, _) = log.list(&best_peer_door::Filter::default());
+            let (events, _) = log.list(&windlet_node_door::Filter::default());
             serde_json::to_string(&events).unwrap().contains("secret")
         };
         assert!(held(&member_log), "the member holds the prompt's answer");
@@ -5345,7 +5345,7 @@ mod tests {
         let docker = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let hs = docker.query("get-hardware-state").await;
@@ -5398,8 +5398,8 @@ mod tests {
             card(),
             Arc::new(EventLog::ephemeral()),
             Arc::new(
-                best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])
-                    .with_isolation(best_peer_runtime::Isolation::UserNamespace),
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])
+                    .with_isolation(windlet_node_runtime::Isolation::UserNamespace),
             ),
         )
         .await;
@@ -5418,20 +5418,20 @@ mod tests {
         let a = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let small = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
         );
         let b = bed(
             small,
             Arc::new(EventLog::ephemeral()),
             Arc::new(
-                best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])
-                    .with_isolation(best_peer_runtime::Isolation::UserNamespace),
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])
+                    .with_isolation(windlet_node_runtime::Isolation::UserNamespace),
             ),
         )
         .await;
@@ -5521,20 +5521,20 @@ mod tests {
         let a = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let small = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card B", 8, "12.4")),
         );
         let b = bed(
             small,
             Arc::new(EventLog::ephemeral()),
             Arc::new(
-                best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])
-                    .with_isolation(best_peer_runtime::Isolation::UserNamespace),
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])
+                    .with_isolation(windlet_node_runtime::Isolation::UserNamespace),
             ),
         )
         .await;
@@ -6857,7 +6857,7 @@ mod tests {
             assert_eq!(e["error"]["details"]["field"], "members");
             let message = e["error"]["message"].as_str().unwrap();
             assert!(
-                message.contains("https://") && message.contains("BEST_PEER_CLEARTEXT=vpn"),
+                message.contains("https://") && message.contains("WINDLET_NODE_CLEARTEXT=vpn"),
                 "{message}"
             );
         }
@@ -7283,15 +7283,15 @@ mod tests {
         let a = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
-        // As BEST_PEER_RUNTIME=native: it pulls no image, and refuses a pull at ingest.
+        // As WINDLET_NODE_RUNTIME=native: it pulls no image, and refuses a pull at ingest.
         let b = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
             Arc::new(
-                best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])
                     .without_jobs()
                     .without_images(),
             ),
@@ -7330,7 +7330,7 @@ mod tests {
         let failed = &events.last().unwrap()["data"];
         assert!(failed["reason"].as_str().unwrap().contains("b"), "{failed}");
         assert!(
-            failed["fix"].as_str().unwrap().contains("BEST_PEER_RUNTIME=docker"),
+            failed["fix"].as_str().unwrap().contains("WINDLET_NODE_RUNTIME=docker"),
             "{failed}"
         );
     }
@@ -7353,10 +7353,10 @@ mod tests {
         assert_eq!(tls, Tls::Own);
         assert!(config(Some("0.0.0.0:7777"), None, None, None, Cleartext::Loopback)
             .unwrap_err()
-            .contains("BEST_PEER_ENDPOINT"));
+            .contains("WINDLET_NODE_ENDPOINT"));
         assert!(config(Some("[::]:7777"), None, None, None, Cleartext::Loopback)
             .unwrap_err()
-            .contains("BEST_PEER_ENDPOINT"));
+            .contains("WINDLET_NODE_ENDPOINT"));
         assert!(config(Some("localhost:7777"), None, None, None, Cleartext::Loopback)
             .unwrap_err()
             .contains("ip:port"));
@@ -7374,7 +7374,7 @@ mod tests {
             (
                 Some("192.168.1.9:7777"),
                 None,
-                "BEST_PEER_LISTEN is 192.168.1.9:7777, not loopback",
+                "WINDLET_NODE_LISTEN is 192.168.1.9:7777, not loopback",
             ),
             (
                 Some("0.0.0.0:7777"),
@@ -7389,19 +7389,19 @@ mod tests {
             (
                 Some("[::]:7777"),
                 Some("http://[::1]:7777"),
-                "BEST_PEER_LISTEN is [::]:7777, not loopback",
+                "WINDLET_NODE_LISTEN is [::]:7777, not loopback",
             ),
             (None, Some("http://user@203.0.113.5:7777/door"), "host is 203.0.113.5"),
         ] {
             let why = config(listen, endpoint, None, None, Cleartext::Loopback).unwrap_err();
             assert!(why.contains(off), "{why}");
-            for named in ["cleartext", "https://", "BEST_PEER_TLS_CERT", "BEST_PEER_CLEARTEXT=vpn"] {
+            for named in ["cleartext", "https://", "WINDLET_NODE_TLS_CERT", "WINDLET_NODE_CLEARTEXT=vpn"] {
                 assert!(why.contains(named), "{named} in {why}");
             }
             let opens = if endpoint.is_some() {
-                "BEST_PEER_ENDPOINT is"
+                "WINDLET_NODE_ENDPOINT is"
             } else {
-                "from BEST_PEER_LISTEN"
+                "from WINDLET_NODE_LISTEN"
             };
             assert!(why.contains(opens), "{why}");
         }
@@ -7434,7 +7434,7 @@ mod tests {
         assert_eq!(Cleartext::parse(Some("vpn")).unwrap(), Cleartext::Vpn);
         assert!(Cleartext::parse(Some("yes"))
             .unwrap_err()
-            .contains("BEST_PEER_CLEARTEXT"));
+            .contains("WINDLET_NODE_CLEARTEXT"));
         for (url, host) in [
             ("http://127.0.0.1:7777/x", "127.0.0.1"),
             ("http://[::1]:7777", "[::1]"),
@@ -7500,7 +7500,7 @@ mod tests {
             OFF,
             "configure-cloud",
             "https://",
-            "BEST_PEER_CLEARTEXT=vpn",
+            "WINDLET_NODE_CLEARTEXT=vpn",
         ] {
             assert!(why.contains(named), "{named} in {why}");
         }
@@ -7518,7 +7518,7 @@ mod tests {
             .unwrap();
         let why = http.call(req).await.unwrap_err();
         assert!(
-            why.contains("cleartext") && why.contains("BEST_PEER_CLEARTEXT=vpn"),
+            why.contains("cleartext") && why.contains("WINDLET_NODE_CLEARTEXT=vpn"),
             "{why}"
         );
     }
@@ -7570,8 +7570,8 @@ mod tests {
             &endpoint,
             "engines.local",
             card(),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             log.clone(),
             Images::default(),
             Patience::default(),
@@ -7600,7 +7600,7 @@ mod tests {
             log,
         );
         let door = Arc::new(super::door(peer.clone(), workspaces.clone(), auth.clone()));
-        let app = best_peer_door::router(door).merge(workspaces.router());
+        let app = windlet_node_door::router(door).merge(workspaces.router());
         let handle = axum_server::Handle::new();
         tokio::spawn(serve_on(listener, app, Some(config), handle.clone()));
         handle.listening().await;
@@ -7618,7 +7618,7 @@ mod tests {
         assert_eq!(auth_block["tokenUrl"], format!("{endpoint}/auth/token"));
         assert_eq!(manifest["best"]["services"][SERVICE]["http"]["endpoint"], endpoint);
 
-        // The operator's side, as `best-peer approve` does it: the device flow's code approved over the pinned link.
+        // The operator's side, as `windlet-node approve` does it: the device flow's code approved over the pinned link.
         let form = |path: &str, pairs: &[(&str, &str)]| {
             Request::post(path)
                 .header(header::HOST, listen.to_string())
@@ -7724,7 +7724,7 @@ mod tests {
         // The container runs the recipe on the device, and the engine loaded the model at the base the event names.
         let container = ContainerId(started["container"].as_str().unwrap().into());
         let spec = bed.runtime.spec_of(&container).unwrap();
-        assert_eq!(spec.image.0, best_peer_engine::OLLAMA_IMAGE);
+        assert_eq!(spec.image.0, windlet_node_engine::OLLAMA_IMAGE);
         assert_eq!(spec.devices, vec!["gpu-0".into()]);
         assert_eq!(spec.ports, vec![11434]);
         assert_eq!(
@@ -7931,7 +7931,7 @@ mod tests {
             state::Deployment {
                 id: dep.clone(),
                 model: "llama3.2:3b".into(),
-                engine: best_peer_engine::Kind::Ollama,
+                engine: windlet_node_engine::Kind::Ollama,
                 device: "gpu-0".into(),
                 memory_bytes: 8 * GB,
                 container: ContainerId("c-starting".into()),
@@ -8069,8 +8069,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting_every_percent()),
-            Arc::new(best_peer_engine::Fake::new().reporting_every_percent()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting_every_percent()),
+            Arc::new(windlet_node_engine::Fake::new().reporting_every_percent()),
             "engines.local",
             None,
         )
@@ -8095,8 +8095,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new().stalling()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new().stalling()),
             "engines.local",
             None,
         )
@@ -8135,8 +8135,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting(&[0, 40, 100, 25, 60, 100])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting(&[0, 40, 100, 25, 60, 100])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
@@ -8167,7 +8167,7 @@ mod tests {
         let failed = bed.events_of("d1", "DeploymentFailed").await;
         let fix = failed.last().unwrap().data["fix"].as_str().unwrap().to_string();
         assert!(
-            fix.contains("newer NVIDIA driver") && fix.contains("BEST_PEER_VLLM_IMAGE"),
+            fix.contains("newer NVIDIA driver") && fix.contains("WINDLET_NODE_VLLM_IMAGE"),
             "{fix}"
         );
         let (s, b) = bed
@@ -8192,8 +8192,8 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new().stalling()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new().stalling()),
             "engines.local",
             None,
         )
@@ -8271,15 +8271,15 @@ mod tests {
     #[tokio::test]
     async fn a_credential_held_to_the_accelerators_sees_and_uses_them_alone() {
         let gpu = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
-                .with_device(best_peer_gpu::Fake::host_cpu("cpu-0", 64)),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
+                .with_device(windlet_node_gpu::Fake::host_cpu("cpu-0", 64)),
         );
         let bed = bed(
             gpu,
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let held = key_held(&bed.app, Some("deploy,jobs"), Some(8 * GB), true).await;
@@ -8337,9 +8337,9 @@ mod tests {
     #[tokio::test]
     async fn a_credential_held_to_the_accelerators_on_a_door_with_none_is_told_why_it_runs_nothing() {
         let bed = bed(
-            Arc::new(best_peer_gpu::Fake::new().with_device(best_peer_gpu::Fake::host_cpu("cpu-0", 64))),
+            Arc::new(windlet_node_gpu::Fake::new().with_device(windlet_node_gpu::Fake::host_cpu("cpu-0", 64))),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec![], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec![], vec![])),
         )
         .await;
         let held = key_held(&bed.app, Some("deploy"), Some(8 * GB), true).await;
@@ -8366,9 +8366,9 @@ mod tests {
     async fn a_credential_held_to_the_accelerators_uses_a_cloud_s_alone() {
         let (a, _) = two_members().await;
         let host = bed(
-            Arc::new(best_peer_gpu::Fake::new().with_device(best_peer_gpu::Fake::host_cpu("cpu-0", 64))),
+            Arc::new(windlet_node_gpu::Fake::new().with_device(windlet_node_gpu::Fake::host_cpu("cpu-0", 64))),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec![], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec![], vec![])),
         )
         .await;
         const C: &str = "https://c.test";
@@ -8622,14 +8622,14 @@ mod tests {
             Some(6 << 20)
         );
         for (why, args) in [
-            ("BEST_PEER_JOB_MEMORY", (Some("lots"), None, None, None)),
-            ("BEST_PEER_JOB_MEMORY", (Some("0"), None, None, None)),
-            ("BEST_PEER_JOB_MEMORY", (Some("5M"), None, None, None)),
-            ("BEST_PEER_JOB_MEMORY", (Some("9000000T"), None, None, None)),
-            ("BEST_PEER_JOB_PIDS", (None, Some("0"), None, None)),
-            ("BEST_PEER_ENGINE_MEMORY", (None, None, Some("4X"), None)),
-            ("BEST_PEER_ENGINE_MEMORY", (None, None, Some("0"), None)),
-            ("BEST_PEER_ENGINE_PIDS", (None, None, None, Some("many"))),
+            ("WINDLET_NODE_JOB_MEMORY", (Some("lots"), None, None, None)),
+            ("WINDLET_NODE_JOB_MEMORY", (Some("0"), None, None, None)),
+            ("WINDLET_NODE_JOB_MEMORY", (Some("5M"), None, None, None)),
+            ("WINDLET_NODE_JOB_MEMORY", (Some("9000000T"), None, None, None)),
+            ("WINDLET_NODE_JOB_PIDS", (None, Some("0"), None, None)),
+            ("WINDLET_NODE_ENGINE_MEMORY", (None, None, Some("4X"), None)),
+            ("WINDLET_NODE_ENGINE_MEMORY", (None, None, Some("0"), None)),
+            ("WINDLET_NODE_ENGINE_PIDS", (None, None, None, Some("many"))),
         ] {
             let err = confine(args.0, args.1, args.2, args.3).unwrap_err();
             assert!(err.contains(why), "{err}");
@@ -8679,7 +8679,7 @@ mod tests {
         }
         assert!(found.is_empty(), "unbounded: {found:#?}");
         // A workspace's door takes a little less than the root's, so what its cloud took a member's door takes.
-        let limit = best_peer_door::router::MAX_BODY - best_peer_door::router::TENANT_ROOM;
+        let limit = windlet_node_door::router::MAX_BODY - windlet_node_door::router::TENANT_ROOM;
         let req = Request::post(format!("/workspaces/{ws}/commands"))
             .header("X-Api-Key", &site.key)
             .header(header::CONTENT_TYPE, "application/cloudevents+json")
@@ -8807,8 +8807,8 @@ mod tests {
     #[tokio::test]
     async fn a_credential_runs_as_many_workloads_at_once_as_its_approver_allows() {
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
-        let engine = Arc::new(best_peer_engine::Fake::new());
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let engine = Arc::new(windlet_node_engine::Fake::new());
         let bed = bed_with(
             card(),
             log.clone(),
@@ -9250,11 +9250,11 @@ mod tests {
         site.events(&ws, "z1", "CloudArchivedV1").await;
         // Run by hand from here, as the door runs them: a command at the root, sent by `hash`, and what it was told.
         let at_root = |id: &str, hash: &str| {
-            best_peer_door::Emitter::new(log.clone(), SERVICE, id, Arc::new(std::collections::HashMap::new()))
+            windlet_node_door::Emitter::new(log.clone(), SERVICE, id, Arc::new(std::collections::HashMap::new()))
                 .with_key(&format!("{hash}:{id}"))
         };
         let command = |base: &str, id: &str, r#type: &str, schema: &str, data: Value| {
-            serde_json::from_str::<best_peer_door::Envelope>(&envelope(base, id, r#type, schema, data)).unwrap()
+            serde_json::from_str::<windlet_node_door::Envelope>(&envelope(base, id, r#type, schema, data)).unwrap()
         };
         let told_under = |on: &EventLog, correlation: &str| {
             let mut told = Vec::new();
@@ -9391,7 +9391,7 @@ mod tests {
             at_root("x9", &hash_of(&owner)),
         )
         .await;
-        let on_ws = best_peer_door::Emitter::new(
+        let on_ws = windlet_node_door::Emitter::new(
             strong.log.clone(),
             SERVICE,
             "k9",
@@ -9512,7 +9512,7 @@ mod tests {
         let held = site.workspaces.get(&ws).unwrap();
         let door = held.door().unwrap();
         let who = site.auth.authenticate(&site.key).unwrap();
-        let cmd: best_peer_door::Envelope = serde_json::from_str(&envelope(
+        let cmd: windlet_node_door::Envelope = serde_json::from_str(&envelope(
             &format!("{EP}/workspaces/{ws}"),
             "st2",
             "SetStore",
@@ -9679,7 +9679,7 @@ mod tests {
             }
         };
         let mut held = Vec::new();
-        for n in 0..best_peer_door::streams::STREAMS_PER_CREDENTIAL {
+        for n in 0..windlet_node_door::streams::STREAMS_PER_CREDENTIAL {
             held.push(
                 open(if n % 2 == 0 {
                     String::new()
@@ -10049,14 +10049,14 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]).without_jobs()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]).without_jobs()),
         )
         .await;
         let (s, b) = bed.send("j1", "RunJob", "run-job", json!({ "image": "busybox" })).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
         assert_eq!(b["error"]["code"], "NO_CONTAINER_ENGINE");
         let msg = b["error"]["message"].as_str().unwrap();
-        assert!(msg.contains("BEST_PEER_RUNTIME=docker"), "{msg}");
+        assert!(msg.contains("WINDLET_NODE_RUNTIME=docker"), "{msg}");
         assert!(bed.log_of("j1").is_empty(), "a refused job told nothing");
         // A deploy on the same runtime is still placed: only jobs are what it lacks.
         assert_eq!(
@@ -10067,13 +10067,13 @@ mod tests {
 
     #[tokio::test]
     async fn an_engine_installed_on_the_host_tells_no_image_pulled_and_refuses_a_pull_at_ingest_with_the_fix() {
-        // As BEST_PEER_RUNTIME=native: an engine outside any container, so no image is pulled or run, and a registry
+        // As WINDLET_NODE_RUNTIME=native: an engine outside any container, so no image is pulled or run, and a registry
         // that serves none, so a deploy that tried to pull one would fail.
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
             Arc::new(
-                best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])
                     .without_jobs()
                     .without_images(),
             ),
@@ -10096,20 +10096,20 @@ mod tests {
         assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
         assert_eq!(b["error"]["code"], "NO_CONTAINER_ENGINE");
         let msg = b["error"]["message"].as_str().unwrap();
-        assert!(msg.contains("BEST_PEER_RUNTIME=docker"), "{msg}");
+        assert!(msg.contains("WINDLET_NODE_RUNTIME=docker"), "{msg}");
         assert!(bed.log_of("p1").is_empty(), "a refused pull told nothing");
     }
 
     #[tokio::test]
     async fn an_engine_no_device_can_run_and_a_device_that_is_not_here_are_refused_by_name() {
-        let cpu = best_peer_gpu::Device {
-            compute: vec![best_peer_gpu::Compute::Cpu],
-            ..best_peer_gpu::Fake::cuda_card("cpu-0", "Host", 64, "0")
+        let cpu = windlet_node_gpu::Device {
+            compute: vec![windlet_node_gpu::Compute::Cpu],
+            ..windlet_node_gpu::Fake::cuda_card("cpu-0", "Host", 64, "0")
         };
         let bed = bed(
-            Arc::new(best_peer_gpu::Fake::new().with_device(cpu)),
+            Arc::new(windlet_node_gpu::Fake::new().with_device(cpu)),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["cpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["cpu-0".into()], vec![])),
         )
         .await;
         // vllm runs on cuda only; a host with only a cpu device cannot run it.
@@ -10151,8 +10151,8 @@ mod tests {
         let bed = bed_imaging(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
             images,
@@ -10168,15 +10168,15 @@ mod tests {
         let spec = bed.runtime.spec_of(&bed.container_of(&dep)).unwrap();
         assert_eq!(
             spec.mounts,
-            vec![best_peer_runtime::Mount {
+            vec![windlet_node_runtime::Mount {
                 host: at.clone(),
-                container: best_peer_engine::STORE_PATH.into(),
+                container: windlet_node_engine::STORE_PATH.into(),
                 read_only: true
             }]
         );
         assert!(spec
             .env
-            .contains(&("OLLAMA_MODELS".into(), best_peer_engine::STORE_PATH.into())));
+            .contains(&("OLLAMA_MODELS".into(), windlet_node_engine::STORE_PATH.into())));
         let base = base_of(&dep, &bed.events_of("d1", "DeploymentReady").await);
         assert_eq!(bed.engine.loaded_at(&base), vec!["llama3.2:3b"]);
         assert!(bed.engine.pulled_at(&base).is_empty(), "a store is never pulled into");
@@ -10231,7 +10231,7 @@ mod tests {
         );
         for runtime in ["native", "fake"] {
             let refused = model_store(Some(&at), Some(runtime)).unwrap_err();
-            assert!(refused.contains(&format!("BEST_PEER_RUNTIME={runtime}")), "{refused}");
+            assert!(refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")), "{refused}");
         }
     }
 
@@ -10241,21 +10241,21 @@ mod tests {
         assert_eq!(disk_helper(None, None), Ok(None));
         assert_eq!(disk_helper(Some(" "), Some("docker")), Ok(None));
         assert_eq!(
-            disk_helper(Some("/run/best-peer-disk.sock"), None),
-            Ok(Some(PathBuf::from("/run/best-peer-disk.sock")))
+            disk_helper(Some("/run/windlet-node-disk.sock"), None),
+            Ok(Some(PathBuf::from("/run/windlet-node-disk.sock")))
         );
         assert_eq!(
-            disk_helper(Some("/run/best-peer-disk.sock"), Some("docker")),
-            Ok(Some(PathBuf::from("/run/best-peer-disk.sock")))
+            disk_helper(Some("/run/windlet-node-disk.sock"), Some("docker")),
+            Ok(Some(PathBuf::from("/run/windlet-node-disk.sock")))
         );
-        let relative = disk_helper(Some("best-peer-disk.sock"), None).unwrap_err();
+        let relative = disk_helper(Some("windlet-node-disk.sock"), None).unwrap_err();
         assert!(
-            relative.contains("BEST_PEER_DISK_HELPER") && relative.contains("absolute"),
+            relative.contains("WINDLET_NODE_DISK_HELPER") && relative.contains("absolute"),
             "{relative}"
         );
         for runtime in ["native", "fake"] {
-            let refused = disk_helper(Some("/run/best-peer-disk.sock"), Some(runtime)).unwrap_err();
-            assert!(refused.contains(&format!("BEST_PEER_RUNTIME={runtime}")), "{refused}");
+            let refused = disk_helper(Some("/run/windlet-node-disk.sock"), Some(runtime)).unwrap_err();
+            assert!(refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")), "{refused}");
         }
     }
 
@@ -10381,9 +10381,9 @@ mod tests {
 
     #[tokio::test]
     async fn by_default_a_tag_is_pulled_again_and_a_digest_the_peer_holds_is_not() {
-        let tag = best_peer_runtime::ImageRef("team/trainer:1".into());
-        let pinned = best_peer_runtime::ImageRef(format!("team/trainer@sha256:{}", "a".repeat(64)));
-        let runtime = Arc::new(best_peer_runtime::Fake::new(
+        let tag = windlet_node_runtime::ImageRef("team/trainer:1".into());
+        let pinned = windlet_node_runtime::ImageRef(format!("team/trainer@sha256:{}", "a".repeat(64)));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(
             vec!["gpu-0".into()],
             vec![tag.clone(), pinned.clone()],
         ));
@@ -10436,19 +10436,19 @@ mod tests {
     #[tokio::test]
     async fn with_pull_missing_a_deploy_or_a_job_runs_what_the_peer_holds_without_a_registry_and_pull_image_always_pulls(
     ) {
-        let held = best_peer_runtime::ImageRef("held/trainer:1".into());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(
+        let held = windlet_node_runtime::ImageRef("held/trainer:1".into());
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(
             vec!["gpu-0".into()],
             vec![
                 held.clone(),
-                best_peer_runtime::ImageRef(best_peer_engine::OLLAMA_IMAGE.into()),
+                windlet_node_runtime::ImageRef(windlet_node_engine::OLLAMA_IMAGE.into()),
             ],
         ));
         let bed = bed_imaging(
             card(),
             Arc::new(EventLog::ephemeral()),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
             Images {
@@ -10475,7 +10475,7 @@ mod tests {
         // The engine's image, held, is not pulled for a deploy either.
         bed.deployed("h2", "llama3.2:3b", 4).await;
         assert_eq!(bed.log_of("h2")[1].data["held"], true);
-        assert!(!runtime.pulled().iter().any(|i| i.0 == best_peer_engine::OLLAMA_IMAGE));
+        assert!(!runtime.pulled().iter().any(|i| i.0 == windlet_node_engine::OLLAMA_IMAGE));
         // Neither held nor in a registry: the job fails with the fix, after one pull.
         let (s, _) = bed
             .send("h3", "RunJob", "run-job", json!({ "image": "nobody/nothing:1" }))
@@ -10665,7 +10665,7 @@ mod tests {
     #[tokio::test]
     async fn after_a_restart_the_state_is_the_logs_and_what_died_meanwhile_is_told() {
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let first = bed(card(), log.clone(), runtime.clone()).await;
         let kept = first.deployed("d1", "kept:1b", 4).await;
         let lost = first.deployed("d2", "lost:1b", 4).await;
@@ -10709,7 +10709,7 @@ mod tests {
             card(),
             log.clone(),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(credentials),
         )
@@ -10750,9 +10750,9 @@ mod tests {
         .unwrap();
         // Accepted from a live credential: a restart runs it as that credential, found again in the store.
         owed_log.accept_command(
-            &best_peer_door::auth::hash_key(&again.key),
+            &windlet_node_door::auth::hash_key(&again.key),
             "d9",
-            &best_peer_door::payload_hash(&envelope),
+            &windlet_node_door::payload_hash(&envelope),
             "d9",
             &envelope,
         );
@@ -10763,7 +10763,7 @@ mod tests {
             card(),
             log.clone(),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(credentials),
         )
@@ -10989,7 +10989,7 @@ mod tests {
         let a = bed(
             card(),
             Arc::new(EventLog::open(logs.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         a.peer.allow_store_cleartext();
@@ -11075,7 +11075,7 @@ mod tests {
         // Admission alone, run by hand: taken, and the store not dialled.
         let held = site.workspaces.get(&ws).unwrap();
         let who = site.auth.authenticate(&site.key).unwrap();
-        let cmd: best_peer_door::Envelope = serde_json::from_str(&envelope(
+        let cmd: windlet_node_door::Envelope = serde_json::from_str(&envelope(
             &format!("{EP}/workspaces/{ws}"),
             "d1",
             "RunJob",
@@ -11145,7 +11145,7 @@ mod tests {
         assert!(failed.get("code").is_none(), "{failed}");
         // Replaced between its admission and its handler, run by hand: it ends before it is queued, the same way.
         let who = site.auth.authenticate(&site.key).unwrap();
-        let cmd: best_peer_door::Envelope = serde_json::from_str(&envelope(
+        let cmd: windlet_node_door::Envelope = serde_json::from_str(&envelope(
             &format!("{EP}/workspaces/{ws}"),
             "d2",
             "RunJob",
@@ -11637,7 +11637,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         bed.peer.allow_store_cleartext();
@@ -11757,7 +11757,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         assert!(bed.query("get-hardware-state").await["disk"].is_object());
@@ -11801,7 +11801,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::open(logs.path()).unwrap()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let refused = |id: &'static str, data: Value| {
@@ -11961,7 +11961,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         let job = |key: &str| json!({ "image": "busybox", "memory_bytes": 4 * GB, "disk_bytes": GB, "outputs": { "url": store.presign("PUT", key, 600, now), "key": key } });
         let log = Arc::new(EventLog::ephemeral());
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let first = bed(card(), log.clone(), runtime.clone()).await;
         first.peer.allow_store_cleartext();
         let mut started = vec![];
@@ -11986,7 +11986,7 @@ mod tests {
             card(),
             log.clone(),
             runtime.clone(),
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             Some(credentials),
         )
@@ -12049,7 +12049,7 @@ mod tests {
         let b = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         b.peer.allow_store_cleartext();
@@ -12125,7 +12125,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         bed.runtime.set_disk_room(2 << 40);
@@ -12153,7 +12153,7 @@ mod tests {
         );
         let (_, _, metrics) = scrape(&bed.app, Some(&bed.key), false, None).await;
         assert!(
-            metrics.contains("# HELP best_peer_disk_total_bytes The largest disk one job may be given here"),
+            metrics.contains("# HELP windlet_node_disk_total_bytes The largest disk one job may be given here"),
             "{metrics}"
         );
     }
@@ -12163,7 +12163,7 @@ mod tests {
         let bed = bed(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         bed.runtime.set_most_disks(Some(1));
@@ -12249,7 +12249,7 @@ mod tests {
         let kept = std::fs::read(&file).unwrap();
         let owner = site
             .auth
-            .credential_by_hash(&best_peer_door::auth::hash_key(&site.key))
+            .credential_by_hash(&windlet_node_door::auth::hash_key(&site.key))
             .unwrap();
         let cmd = Envelope::event(
             "test",
@@ -12531,7 +12531,7 @@ mod tests {
         let has = |text: &str, peer: &'static str| {
             let labels = at(peer);
             let labels: Vec<(&str, &str)> = labels.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            sample(&parsed(text), "best_peer_device_memory_free_bytes", &labels).is_some()
+            sample(&parsed(text), "windlet_node_device_memory_free_bytes", &labels).is_some()
         };
 
         // The door's own key reads both members' series beside its own, each named where it sits.
@@ -12573,9 +12573,9 @@ mod tests {
         assert!(
             !text
                 .lines()
-                .any(|l| (l.starts_with("best_peer_commands_accepted_total{")
-                    || l.starts_with("best_peer_events_total{")
-                    || l.starts_with("best_peer_device_memory_promised_bytes{"))
+                .any(|l| (l.starts_with("windlet_node_commands_accepted_total{")
+                    || l.starts_with("windlet_node_events_total{")
+                    || l.starts_with("windlet_node_device_memory_promised_bytes{"))
                     && l.contains("peer=\""),),
             "a member's door counts are its own: {text}"
         );
@@ -12660,7 +12660,7 @@ mod tests {
     #[tokio::test]
     async fn metrics_say_how_the_machine_moves_in_the_text_a_collector_reads() {
         let dir = tempfile::tempdir().unwrap();
-        let runtime = Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
+        let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]));
         let bed = bed(card(), Arc::new(EventLog::open(dir.path()).unwrap()), runtime.clone()).await;
 
         // Behind the door's credential, as every other path but sign-in.
@@ -12678,35 +12678,35 @@ mod tests {
 
         let (status, ct, text) = scrape(&bed.app, Some(&bed.key), false, None).await;
         assert_eq!(status, StatusCode::OK, "{text}");
-        assert_eq!(ct, best_peer_door::metrics::PROMETHEUS_TEXT);
+        assert_eq!(ct, windlet_node_door::metrics::PROMETHEUS_TEXT);
         let m = parsed(&text);
         let gpu = [("device", "gpu-0"), ("vendor", "nvidia"), ("api", "cuda")];
         assert_eq!(
-            sample(&m, "best_peer_device_memory_total_bytes", &gpu),
+            sample(&m, "windlet_node_device_memory_total_bytes", &gpu),
             Some((24 * GB) as f64),
             "{text}"
         );
-        assert_eq!(sample(&m, "best_peer_device_temperature_celsius", &gpu), Some(40.0));
-        assert_eq!(sample(&m, "best_peer_device_power_watts", &gpu), Some(30.0));
-        assert_eq!(sample(&m, "best_peer_device_utilisation_ratio", &gpu), Some(0.0));
+        assert_eq!(sample(&m, "windlet_node_device_temperature_celsius", &gpu), Some(40.0));
+        assert_eq!(sample(&m, "windlet_node_device_power_watts", &gpu), Some(30.0));
+        assert_eq!(sample(&m, "windlet_node_device_utilisation_ratio", &gpu), Some(0.0));
         assert_eq!(
-            sample(&m, "best_peer_device_memory_promised_bytes", &gpu),
+            sample(&m, "windlet_node_device_memory_promised_bytes", &gpu),
             Some((8 * GB) as f64)
         );
         assert_eq!(
             sample(
                 &m,
-                "best_peer_device_info",
+                "windlet_node_device_info",
                 &[("device", "gpu-0"), ("apis", "cuda 12.4; vulkan")]
             ),
             Some(1.0),
             "{text}"
         );
-        assert_eq!(sample(&m, "best_peer_hardware_readable", &[]), Some(1.0));
+        assert_eq!(sample(&m, "windlet_node_hardware_readable", &[]), Some(1.0));
         assert_eq!(
             sample(
                 &m,
-                "best_peer_deployment_info",
+                "windlet_node_deployment_info",
                 &[("deployment", &dep), ("model", "llama3.2:3b"), ("engine", "ollama")]
             ),
             Some(1.0)
@@ -12714,7 +12714,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_deployment_phase",
+                "windlet_node_deployment_phase",
                 &[("deployment", &dep), ("phase", "ready")]
             ),
             Some(1.0)
@@ -12722,21 +12722,21 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_deployment_phase",
+                "windlet_node_deployment_phase",
                 &[("deployment", &dep), ("phase", "starting")]
             ),
             Some(0.0),
             "every phase is in the set"
         );
         assert_eq!(
-            sample(&m, "best_peer_device_energy_joules_total", &gpu),
+            sample(&m, "windlet_node_device_energy_joules_total", &gpu),
             Some(1000.0),
             "{text}"
         );
         assert_eq!(
             sample(
                 &m,
-                "best_peer_deployment_memory_promised_bytes",
+                "windlet_node_deployment_memory_promised_bytes",
                 &[("deployment", &dep)]
             ),
             Some((8 * GB) as f64)
@@ -12744,7 +12744,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_prompts_total",
+                "windlet_node_prompts_total",
                 &[("deployment", &dep), ("outcome", "answered")]
             ),
             Some(1.0)
@@ -12752,7 +12752,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_prompts_total",
+                "windlet_node_prompts_total",
                 &[("deployment", &dep), ("outcome", "failed")]
             ),
             Some(0.0)
@@ -12760,7 +12760,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_prompt_tokens_total",
+                "windlet_node_prompt_tokens_total",
                 &[("deployment", &dep), ("kind", "prompt")]
             ),
             Some(2.0)
@@ -12768,31 +12768,31 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_prompt_tokens_total",
+                "windlet_node_prompt_tokens_total",
                 &[("deployment", &dep), ("kind", "completion")]
             ),
             Some(5.0)
         );
         assert_eq!(
-            sample(&m, "best_peer_commands_accepted_total", &[("command", "DeployModel")]),
+            sample(&m, "windlet_node_commands_accepted_total", &[("command", "DeployModel")]),
             Some(1.0)
         );
         assert_eq!(
-            sample(&m, "best_peer_commands_accepted_total", &[("command", "Prompt")]),
+            sample(&m, "windlet_node_commands_accepted_total", &[("command", "Prompt")]),
             Some(1.0)
         );
         assert_eq!(
-            sample(&m, "best_peer_events_total", &[("event", "DeploymentStarted")]),
+            sample(&m, "windlet_node_events_total", &[("event", "DeploymentStarted")]),
             Some(1.0)
         );
         assert_eq!(
-            sample(&m, "best_peer_events_total", &[("event", "PromptAnswered")]),
+            sample(&m, "windlet_node_events_total", &[("event", "PromptAnswered")]),
             Some(1.0)
         );
         assert_eq!(
             sample(
                 &m,
-                "best_peer_info",
+                "windlet_node_info",
                 &[("version", env!("CARGO_PKG_VERSION")), ("driver", "fake 1.0")]
             ),
             Some(1.0)
@@ -12814,15 +12814,15 @@ mod tests {
             .unwrap();
         assert_eq!(open.status(), StatusCode::OK);
         let m = parsed(&scrape(&bed.app, Some(&bed.key), false, None).await.2);
-        assert_eq!(sample(&m, "best_peer_event_streams", &[]), Some(1.0));
+        assert_eq!(sample(&m, "windlet_node_event_streams", &[]), Some(1.0));
         drop(open);
         let m = parsed(&scrape(&bed.app, Some(&bed.key), false, None).await.2);
-        assert_eq!(sample(&m, "best_peer_event_streams", &[]), Some(0.0));
+        assert_eq!(sample(&m, "windlet_node_event_streams", &[]), Some(0.0));
 
         // A collector that can only send a bearer token reads the same, and one that asks for OpenMetrics gets it.
         let (s, _, bearer) = scrape(&bed.app, Some(&bed.key), true, None).await;
         assert_eq!(s, StatusCode::OK);
-        assert!(bearer.contains("best_peer_device_memory_total_bytes{"));
+        assert!(bearer.contains("windlet_node_device_memory_total_bytes{"));
         let (s, ct, om) = scrape(
             &bed.app,
             Some(&bed.key),
@@ -12831,11 +12831,11 @@ mod tests {
         )
         .await;
         assert_eq!(s, StatusCode::OK);
-        assert_eq!(ct, best_peer_door::metrics::OPENMETRICS_TEXT);
+        assert_eq!(ct, windlet_node_door::metrics::OPENMETRICS_TEXT);
         assert!(
             om.ends_with("# EOF\n")
-                && om.contains("# TYPE best_peer_prompts counter\n")
-                && om.contains("# UNIT best_peer_device_power_watts watts\n"),
+                && om.contains("# TYPE windlet_node_prompts counter\n")
+                && om.contains("# UNIT windlet_node_device_power_watts watts\n"),
             "{om}"
         );
 
@@ -12845,20 +12845,20 @@ mod tests {
             card(),
             Arc::new(EventLog::open(dir.path()).unwrap()),
             runtime,
-            Arc::new(best_peer_engine::Fake::new()),
+            Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
         )
         .await;
         let m = parsed(&scrape(&again.app, Some(&again.key), false, None).await.2);
         assert_eq!(
-            sample(&m, "best_peer_events_total", &[("event", "PromptAnswered")]),
+            sample(&m, "windlet_node_events_total", &[("event", "PromptAnswered")]),
             Some(1.0)
         );
         assert_eq!(
             sample(
                 &m,
-                "best_peer_prompts_total",
+                "windlet_node_prompts_total",
                 &[("deployment", &dep), ("outcome", "answered")]
             ),
             Some(1.0)
@@ -12868,15 +12868,15 @@ mod tests {
     #[tokio::test]
     async fn a_key_reads_its_own_workloads_and_a_collector_reads_the_whole_door_and_may_do_nothing_else() {
         let gpu = Arc::new(
-            best_peer_gpu::Fake::new()
+            windlet_node_gpu::Fake::new()
                 .with_driver("fake 1.0")
-                .with_device(best_peer_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
-                .with_device(best_peer_gpu::Fake::host_cpu("cpu-0", 64)),
+                .with_device(windlet_node_gpu::Fake::cuda_card("gpu-0", "Card A", 24, "12.4"))
+                .with_device(windlet_node_gpu::Fake::host_cpu("cpu-0", 64)),
         );
         let bed = bed(
             gpu,
             Arc::new(EventLog::ephemeral()),
-            Arc::new(best_peer_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
+            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![])),
         )
         .await;
         let dep = bed.deployed("d1", "llama3.2:3b", 8).await;
@@ -12887,16 +12887,16 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let m = parsed(&text);
         assert!(
-            sample(&m, "best_peer_device_memory_free_bytes", &[("device", "gpu-0")]).is_some(),
+            sample(&m, "windlet_node_device_memory_free_bytes", &[("device", "gpu-0")]).is_some(),
             "{text}"
         );
         assert!(!text.contains(&dep), "another holder's deployment is not in it: {text}");
         assert!(
-            !text.contains("best_peer_commands_accepted_total") && !text.contains("best_peer_events_total"),
+            !text.contains("windlet_node_commands_accepted_total") && !text.contains("windlet_node_events_total"),
             "{text}"
         );
         assert!(
-            !text.contains("best_peer_device_memory_promised_bytes{"),
+            !text.contains("windlet_node_device_memory_promised_bytes{"),
             "what every holder holds is not its to read: {text}"
         );
 
@@ -12915,18 +12915,18 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_deployment_phase",
+                "windlet_node_deployment_phase",
                 &[("deployment", &dep), ("phase", "ready")]
             ),
             Some(1.0),
             "{text}"
         );
         assert_eq!(
-            sample(&m, "best_peer_commands_accepted_total", &[("command", "DeployModel")]),
+            sample(&m, "windlet_node_commands_accepted_total", &[("command", "DeployModel")]),
             Some(1.0)
         );
         assert_eq!(
-            sample(&m, "best_peer_device_memory_promised_bytes", &[("device", "gpu-0")]),
+            sample(&m, "windlet_node_device_memory_promised_bytes", &[("device", "gpu-0")]),
             Some((8 * GB) as f64)
         );
 
@@ -13017,7 +13017,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_commands_refused_total",
+                "windlet_node_commands_refused_total",
                 &[("command", "DeployModel"), ("code", "FORBIDDEN")]
             ),
             Some(1.0)
@@ -13025,7 +13025,7 @@ mod tests {
         assert_eq!(
             sample(
                 &m,
-                "best_peer_commands_refused_total",
+                "windlet_node_commands_refused_total",
                 &[("command", "unknown"), ("code", "UNKNOWN_TYPE")]
             ),
             Some(1.0)
