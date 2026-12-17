@@ -201,15 +201,21 @@ A host whose own firewall does this runs the installer with `--no-firewall`, whi
 ## Run as a service
 
 Docker's socket is root on the host: whoever reaches it can run a container that mounts `/`. So the node never runs
-as the owner's own login, or as any user that can `sudo`, and a bug the platform can reach stays in a user that owns
-nothing but the node's records: the user and group `best-peer`, the ones best-peer's disk helper answers. As root,
-once (`useradd` is skipped when the host already has the user, for a door it serves too):
+as the owner's own login, as any user that can `sudo`, or as a user in the `docker` group: it reaches the engine only
+through the Docker guard ([The Docker guard](#the-docker-guard)), and a bug the platform can reach stays in a user that
+owns nothing but the node's records: the user and group `best-peer`, the ones best-peer's disk helper answers. The
+installer does all of this; by hand, as root, once (`useradd` is skipped when the host already has the user, for a
+door it serves too):
 
 ```bash
 cargo build --release --locked -p best-peer
 install -m 0755 target/release/best-peer /usr/local/bin/best-peer
+install -m 0755 target/release/best-peer-docker-guard /usr/local/bin/best-peer-docker-guard
 useradd --system --home-dir /var/lib/best-peer-member --shell /usr/sbin/nologin --user-group best-peer
-usermod --groups docker best-peer
+useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --user-group best-peer-guard
+usermod --groups docker,best-peer best-peer-guard
+install -m 0644 packaging/best-peer-docker-guard.socket packaging/best-peer-docker-guard.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now best-peer-docker-guard.socket
 install -d -m 0700 -o root -g root /etc/best-peer-member
 install -m 0600 -o root -g root /dev/null /etc/best-peer-member/env
 ```
@@ -218,7 +224,9 @@ A release's `best-peer` (built on glibc 2.35) serves in place of the one built h
 node runs this same binary as the door of an order's network, in `gcr.io/distroless/cc-debian12`, so a binary built on a
 host with a newer glibc fails every order that names a network or a port ("the node could not open the order's network").
 
-`id best-peer` must then list `best-peer` and `docker` and nothing else: not `sudo`, not `wheel`, not `adm`. The card is
+`id best-peer` must then list `best-peer` and nothing else: not `docker`, not `sudo`, not `wheel`, not `adm`. The
+node's unit sets `DOCKER_HOST=unix:///run/best-peer-docker.sock`, the guard's socket, which only its group opens; the
+guard's own user, `best-peer-guard`, is the one in the `docker` group, and logs in to nothing. The card is
 reached through `/dev/nvidia*`, which the driver makes readable to every user, so no other group is needed. An AMD
 card is read from sysfs, which every user may read; a container handed one joins the groups that own `/dev/kfd` and
 its render node, so the node's user needs neither.
@@ -484,7 +492,8 @@ and only registries the host owner trusts belong on the list.
    and its image unpack to no more, and every pull must move within `BEST_PEER_MEMBER_PULL_BOUND` and end within
    `BEST_PEER_MEMBER_PULL_LONGEST`, and the registry must answer within `BEST_PEER_MEMBER_PULL_BOUND`; else the order is told `JobFailed` and the device is free again.
 2. For a placement that names a network, a closed network of the order's (internal, no gateway on the host) and a door on it: this binary itself, read-only in a pinned image that holds little else, run as `best-peer member proxy`, with the placement's sites. It listens on the closed network alone, takes CONNECT to a listed host on 443 and nothing else, refuses a name with any address that is not public (one is enough), and dials the address it checked. It names no destination in any log. It stops and goes with its network when the order ends, and a node restarted over one removes them. A placement that names a network and reaches a node that does not offer one is told `JobFailed`, for a node's own reason, and placed again.
-   The container: the image, the order's `args`, the one device by its id, no port, and for an order whose placement names a `disk_bytes` its `/input` (read-only, the disk's `in/`), `/output` (writable, its `out/`) and `/work` (writable, its `work/`, a scratch directory deleted with the disk and never packed) on the order's disk, otherwise no mount, in the closed box. An order with a network is on that closed network alone, with the four proxy variables at the door and `NO_PROXY` for its own addresses, and has `/work` as its `HOME`. An order that lands also has `/land` (writable, its disk's `peer/land/`, see What a job lands); everything else below holds. An order with a `port` is behind the same door and has `/work` as its `HOME` too; with no `sites` it has no proxy variables, since the door has nowhere to take it. The door publishes its relay, 8889, on the host's loopback alone. A stream from the gateway starts with the order's id; the node looks up that order's door, dials the relay, names the job by its short container id and is told one byte once the door has reached the job's port, and from there bytes are copied both ways. The door takes only that job's id, refuses a connection that arrives on its closed network, so a job never reaches the relay, and dials only the port the placement named, never one a caller says. The relay asks no token: the host's Docker already reads a consumer job's traffic, so a token would stop no one who could reach the loopback port. `JobListening` is told once, the first time the door reaches the port; a job that never listens is told nothing and simply runs. The box:
+   The container: the image, the order's `args`, the one device by its id, no port, and for an order whose placement names a `disk_bytes` its `/input` (read-only, the disk's `in/`), `/output` (writable, its `out/`) and `/work` (writable, its `work/`, a scratch directory deleted with the disk and never packed) on the order's disk, otherwise no mount, in the closed box. An order with a network is on that closed network alone, with the four proxy variables at the door and `NO_PROXY` for its own addresses, and has `/work` as its `HOME`. An order that lands also has `/land` (writable, its disk's `land/`, see What a job lands); everything else below holds. An order with a `port` is behind the same door and has `/work` as its `HOME` too; with no `sites` it has no proxy variables, since the door has nowhere to take it. The door publishes its relay, 8889, on `127.77.0.1` alone, a loopback address of the host's that the node's firewall lets the node's user alone reach.
+A stream from the gateway starts with the order's id; the node looks up that order's door, dials the relay, names the job by its short container id and is told one byte once the door has reached the job's port, and from there bytes are copied both ways. The door takes only that job's id, refuses a connection that arrives on its closed network, so a job never reaches the relay, and dials only the port the placement named, never one a caller says. The relay asks no token: the host's Docker already reads a consumer job's traffic, so a token would stop no one who could reach the loopback port. `JobListening` is told once, the first time the door reaches the port; a job that never listens is told nothing and simply runs. The box:
    (best-peer's `Confinement::default()`: no network, a read-only root with a small `/tmp`, and a volume the image
    declares as small and private, every capability dropped, no new privileges, the engine's seccomp and AppArmor
    profiles, `BEST_PEER_MEMBER_JOB_PIDS` processes, `BEST_PEER_MEMBER_JOB_FILES` open files, no core dump, `BEST_PEER_MEMBER_CPUS` of the host's cores, the driver's compute
@@ -508,7 +517,7 @@ and only registries the host owner trusts belong on the list.
 **An order's disk, inputs and output**. A placement that names `disk_bytes` gets a disk of that size, made by
 the disk helper (`best-peer-disk`, reached at `BEST_PEER_MEMBER_DISK_HELPER`, through the runtime's `make_disk`: a fixed-size ext4 file
 system on a loop device, `in/` the node's to fill, `out/` and `work/` the job's to write, in the directory the helper names), so a job that
-fills it fills its own disk and never the host's. They share the one size, with `peer/land/` when the order lands and nothing set aside for any of them: a `/work` that fills the disk fails the job's own writes to `/output`. A node whose helper does not answer, an order whose disk is past the helper's
+fills it fills its own disk and never the host's. They share the one size, with `land/` when the order lands and nothing set aside for any of them: a `/work` that fills the disk fails the job's own writes to `/output`. A node whose helper does not answer, an order whose disk is past the helper's
 largest or when it keeps as many disks as it allows, ends such an order `JobFailed`, "the node could not make the order's disk".
 After `ImagePulled` and before the container starts:
 

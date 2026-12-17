@@ -3,6 +3,9 @@
 //! the engine says about the thing it names asked by the server, and anything else is refused, so a fault of the
 //! member's, or a member someone else drives, gets nothing past the box it puts its own jobs in.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use serde_json::{Map, Value};
 
 /// The label a member puts on what it makes, with the value `1`.
@@ -10,6 +13,9 @@ pub const LABEL: &str = "best-peer";
 /// The one label filter a member prunes images by, which no image has, so the prune lets go of what pulls given up
 /// hold and removes no image.
 pub const NO_IMAGE_HAS_THIS: &str = "best-peer.no-image-has-this";
+/// The one network a member's doors run on, and the bridge the host's firewall knows it by.
+pub const DOORS_NETWORK: &str = "best-peer-doors";
+pub const DOORS_BRIDGE: &str = "bp-doors";
 
 const SECURITY_OPTIONS: &[&str] = &[
     "no-new-privileges",
@@ -178,7 +184,7 @@ pub fn call(method: &str, path: &str, query_text: Option<&str>) -> Result<Call, 
             })
         }
         ("DELETE", ["images", name @ ..]) if !name.is_empty() => {
-            if matches!(param(&pairs, "force"), Some("1" | "true" | "True")) {
+            if !matches!(param(&pairs, "force"), None | Some("" | "0" | "false")) {
                 return Err("an image is removed only when nothing uses it, never by force".into());
             }
             Ok(Call::RemoveImage)
@@ -220,9 +226,10 @@ fn device_node(path: &str) -> bool {
         || path.strip_prefix("/dev/dri/card").is_some_and(numbered)
 }
 
-/// Whether a container a member asks for is one boxed as a member boxes it: its label on it; no privilege, capability,
-/// host namespace or device beyond a GPU's; binds only from where the rules say, each checked by `bind`; ports only on
-/// the rules' addresses; and a network that is none, the engine's default, or one `network` says is the member's.
+/// Whether a container a member asks for is one boxed as a member boxes it: its label on it; every capability dropped and
+/// no new privileges; no privilege, host namespace or device beyond a GPU's; binds only from where the rules say, each
+/// checked by `bind`, and a file bound read-only; ports only on the rules' addresses; and a network that is none or one
+/// `network` says is the member's, never the engine's default, which reaches what the member's own user may not.
 pub fn judge_create(
     body: &Value,
     rules: &Rules,
@@ -238,9 +245,10 @@ pub fn judge_create(
     if !labelled(top) {
         return Err(format!("the container does not carry the member's label, {LABEL}=1"));
     }
-    let Some(host) = top.get("HostConfig").filter(|h| !h.is_null()) else {
-        return Ok(());
-    };
+    let host = top
+        .get("HostConfig")
+        .filter(|h| !h.is_null())
+        .ok_or("it has no host config, so it would get the engine's defaults")?;
     let host = object(host, "its host config")?;
     only(
         host,
@@ -266,10 +274,21 @@ pub fn judge_create(
         ],
         "its host config",
     )?;
-    if let Some(mode) = host.get("NetworkMode").and_then(Value::as_str) {
-        if mode != "none" && !network(mode) {
-            return Err(format!("its network {mode} is not none, nor one the member made"));
-        }
+    let mode = host
+        .get("NetworkMode")
+        .and_then(Value::as_str)
+        .ok_or("it names no network, so it would be on the engine's default one")?;
+    if mode != "none" && !(network_name(mode) && network(mode)) {
+        return Err(format!("its network {mode} is not none, nor one the member made"));
+    }
+    if !strings(host.get("CapDrop")).contains(&"ALL") {
+        return Err("it does not drop every capability".into());
+    }
+    if !strings(host.get("SecurityOpt"))
+        .iter()
+        .any(|o| *o == "no-new-privileges" || *o == "no-new-privileges:true")
+    {
+        return Err("it does not keep its processes from gaining privileges".into());
     }
     if let Some(bindings) = host.get("PortBindings").and_then(Value::as_object) {
         for binding in bindings.values().filter_map(Value::as_array).flatten() {
@@ -332,7 +351,13 @@ pub fn judge_create(
             return Err("a mount is not a bind".into());
         }
         let source = mount.get("Source").and_then(Value::as_str).unwrap_or("");
-        let within = rules.bind_files.iter().any(|f| f == source)
+        let file = rules.bind_files.iter().any(|f| f == source);
+        if file && mount.get("ReadOnly").and_then(Value::as_bool) != Some(true) {
+            return Err(format!(
+                "the file {source} is bound writable, where a member binds it read-only"
+            ));
+        }
+        let within = file
             || rules.bind_under.iter().any(|d| {
                 source
                     .strip_prefix(d.trim_end_matches('/'))
@@ -369,8 +394,8 @@ pub fn judge_create(
 }
 
 /// Whether a network a member asks for is one of the two it makes: a closed one (`internal`, no address of the host's
-/// on it), or its doors' one (a bridge it names, whose containers do not reach each other); each a bridge with its
-/// label, and nothing else set.
+/// on it), or its doors' one, [`DOORS_NETWORK`] on the bridge [`DOORS_BRIDGE`] the host's firewall knows, whose
+/// containers do not reach each other; each a bridge with its label, and nothing else set.
 pub fn judge_network(body: &Value) -> Result<(), String> {
     let top = object(body, "the network")?;
     only(top, &["Name", "Driver", "Internal", "Options", "Labels"], "the network")?;
@@ -389,9 +414,10 @@ pub fn judge_network(body: &Value) -> Result<(), String> {
     let internal = top.get("Internal").and_then(Value::as_bool) == Some(true);
     let closed = internal && options.len() == 1 && text("com.docker.network.bridge.inhibit_ipv4") == Some("true");
     let doors = !internal
+        && top.get("Name").and_then(Value::as_str) == Some(DOORS_NETWORK)
         && options.len() == 2
         && text("com.docker.network.bridge.enable_icc") == Some("false")
-        && text("com.docker.network.bridge.name").is_some_and(|n| n.starts_with("bp-"));
+        && text("com.docker.network.bridge.name") == Some(DOORS_BRIDGE);
     if closed || doors {
         Ok(())
     } else {
@@ -419,6 +445,160 @@ pub fn ours(answer: &Value) -> bool {
         .and_then(|c| c.get("Labels"))
         .or_else(|| answer.get("Labels"));
     labels.and_then(|l| l.get(LABEL)).and_then(Value::as_str) == Some("1")
+}
+
+/// Whether the engine's answer about a network says it is one a member's container may be on: the member's, and a
+/// closed one or the doors' one as [`judge_network`] lets a member make them, so a network the member's label was put
+/// on some other way, open to the host's network, is not.
+pub fn member_network(answer: &Value) -> bool {
+    let options = answer.get("Options");
+    let text = |name: &str| options.and_then(|o| o.get(name)).and_then(Value::as_str);
+    ours(answer)
+        && answer.get("Driver").and_then(Value::as_str) == Some("bridge")
+        && (answer.get("Internal").and_then(Value::as_bool) == Some(true)
+            || (answer.get("Name").and_then(Value::as_str) == Some(DOORS_NETWORK)
+                && text("com.docker.network.bridge.name") == Some(DOORS_BRIDGE)
+                && text("com.docker.network.bridge.enable_icc") == Some("false")))
+}
+
+/// Whether `name` reads as a network's name the engine gives, and as nothing else in a path.
+fn network_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !matches!(name, "default" | "bridge" | "host")
+}
+
+/// What the guard asks the engine about the thing a call names.
+pub trait Engine {
+    /// The engine's JSON answer to a GET of `path`, `None` when it has no such thing.
+    fn read(&self, path: &str) -> impl std::future::Future<Output = Result<Option<Value>, String>> + Send;
+}
+
+/// The guard's decisions, with what it remembers between calls: for each reference a pull named, the image the engine
+/// held under it before, which is the one image the reference may be given back to.
+pub struct Guard<E> {
+    engine: E,
+    rules: Rules,
+    before: Mutex<HashMap<String, String>>,
+}
+
+impl<E: Engine + Sync> Guard<E> {
+    pub fn engine(&self) -> &E {
+        &self.engine
+    }
+
+    pub fn new(engine: E, rules: Rules) -> Self {
+        Guard {
+            engine,
+            rules,
+            before: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Whether the container or network at `path` is the member's; one the engine does not have is left to the
+    /// engine to say so.
+    async fn is_ours(&self, path: &str, what: &str) -> Result<(), String> {
+        match self.engine.read(path).await? {
+            None => Ok(()),
+            Some(answer) if ours(&answer) => Ok(()),
+            Some(_) => Err(format!("the {what} is not one the member made")),
+        }
+    }
+
+    async fn network_is_ours(&self, name: &str) -> bool {
+        network_name(name)
+            && matches!(self.engine.read(&format!("/networks/{name}")).await, Ok(Some(answer)) if member_network(&answer))
+    }
+
+    /// The body to pass on to the engine for this request, or why it is refused. A body the guard judged is passed on
+    /// as the guard read it, written again, so the engine reads only what was judged: a key given twice, which a reader
+    /// may take either way, reaches it once.
+    pub async fn decide(&self, method: &str, path: &str, query: Option<&str>, body: &[u8]) -> Result<Vec<u8>, String> {
+        let json = || serde_json::from_slice::<Value>(body).map_err(|_| "its body is not JSON".to_string());
+        let judged = |value: &Value| serde_json::to_vec(value).map_err(|e| e.to_string());
+        match call(method, path, query)? {
+            Call::Plain | Call::ListContainers | Call::RemoveImage | Call::PruneImages => Ok(body.to_vec()),
+            Call::CreateContainer => {
+                let value = json()?;
+                let mode = value
+                    .get("HostConfig")
+                    .and_then(|h| h.get("NetworkMode"))
+                    .and_then(Value::as_str)
+                    .filter(|m| *m != "none")
+                    .map(str::to_string);
+                let network_ok = match &mode {
+                    Some(name) => self.network_is_ours(name).await,
+                    None => true,
+                };
+                let caller = self.rules.caller_uid;
+                judge_create(
+                    &value,
+                    &self.rules,
+                    |source| bind_is_held(source, caller),
+                    |_| network_ok,
+                )?;
+                judged(&value)
+            }
+            Call::OnContainer(id) => {
+                self.is_ours(&format!("/containers/{id}/json"), "container").await?;
+                Ok(body.to_vec())
+            }
+            Call::OnNetwork(id) => {
+                self.is_ours(&format!("/networks/{id}"), "network").await?;
+                Ok(body.to_vec())
+            }
+            Call::CreateNetwork => {
+                let value = json()?;
+                judge_network(&value)?;
+                judged(&value)
+            }
+            Call::Connect(network) => {
+                let value = json()?;
+                let container = judge_connect(&value)?;
+                if !self.network_is_ours(&network).await {
+                    return Err("the network is not one the member made".into());
+                }
+                self.is_ours(&format!("/containers/{container}/json"), "container")
+                    .await?;
+                judged(&value)
+            }
+            Call::Pull { image } => {
+                let held = self
+                    .engine
+                    .read(&format!("/images/{image}/json"))
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|a| a.get("Id").and_then(Value::as_str).map(str::to_string));
+                let mut before = self.before.lock().unwrap();
+                match held {
+                    Some(id) => {
+                        before.insert(image, id);
+                    }
+                    None => {
+                        before.remove(&image);
+                    }
+                }
+                Ok(body.to_vec())
+            }
+            Call::Tag { source, reference } => {
+                let mut before = self.before.lock().unwrap();
+                match before.get(&reference) {
+                    Some(id) if *id == source => {
+                        before.remove(&reference);
+                        Ok(body.to_vec())
+                    }
+                    _ => Err(format!(
+                        "{reference} is given back only to the image the engine held under it before the member pulled it"
+                    )),
+                }
+            }
+        }
+    }
 }
 
 /// Whether a bind from `source` is held where the engine reads it: no part of the path is a link, and no directory
@@ -755,5 +935,228 @@ mod tests {
         assert!(bind_is_held(&p(root.join("in").join("..").join("file")), me + 1).is_err());
         assert!(bind_is_held("relative/in", me + 1).is_err());
         assert!(bind_is_held(&p(root.join("missing")), me + 1).is_err());
+    }
+
+    #[test]
+    fn a_container_that_would_get_the_engines_defaults_or_keep_its_privileges_is_refused() {
+        let mut bare = job();
+        bare.as_object_mut().unwrap().remove("HostConfig");
+        assert!(judged(&bare).unwrap_err().contains("no host config"));
+        let mut defaulted = job();
+        defaulted["HostConfig"].as_object_mut().unwrap().remove("NetworkMode");
+        assert!(judged(&defaulted).unwrap_err().contains("names no network"));
+        for mode in ["default", "bridge", "best-peer-../x", ""] {
+            assert!(
+                judged(&with(&["HostConfig", "NetworkMode"], json!(mode))).is_err(),
+                "{mode}"
+            );
+        }
+        assert!(judged(&with(&["HostConfig", "CapDrop"], json!(["NET_RAW"])))
+            .unwrap_err()
+            .contains("every capability"));
+        assert!(
+            judged(&with(&["HostConfig", "SecurityOpt"], json!(["seccomp=builtin"])))
+                .unwrap_err()
+                .contains("gaining privileges")
+        );
+        assert_eq!(judged(&with(&["HostConfig", "NetworkMode"], json!("none"))), Ok(()));
+    }
+
+    #[test]
+    fn the_members_binary_is_bound_read_only_and_never_writable() {
+        let file = |read_only: Value| {
+            with(
+                &["HostConfig", "Mounts"],
+                json!([{"Target": "/best-peer-member-proxy", "Source": "/usr/local/bin/best-peer", "Type": "bind", "ReadOnly": read_only}]),
+            )
+        };
+        assert_eq!(judged(&file(json!(true))), Ok(()));
+        for writable in [json!(false), Value::Null] {
+            assert!(
+                judged(&file(writable.clone())).unwrap_err().contains("read-only"),
+                "{writable}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_doors_network_is_the_one_the_firewall_knows_by_name_and_bridge() {
+        let doors = |name: &str, bridge: &str| {
+            json!({"Name": name, "Driver": "bridge", "Labels": {"best-peer": "1"},
+                "Options": {"com.docker.network.bridge.name": bridge, "com.docker.network.bridge.enable_icc": "false"}})
+        };
+        assert_eq!(judge_network(&doors(DOORS_NETWORK, DOORS_BRIDGE)), Ok(()));
+        assert!(judge_network(&doors(DOORS_NETWORK, "bp-x")).is_err());
+        assert!(judge_network(&doors("other", DOORS_BRIDGE)).is_err());
+        assert!(member_network(&doors(DOORS_NETWORK, DOORS_BRIDGE)));
+        assert!(!member_network(&doors(DOORS_NETWORK, "bp-x")));
+        assert!(!member_network(
+            &json!({"Name": "open", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": false})
+        ));
+        assert!(member_network(
+            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": true})
+        ));
+        assert!(!member_network(
+            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true})
+        ));
+    }
+
+    #[test]
+    fn an_image_is_removed_by_force_under_no_spelling_of_it() {
+        for force in ["", "0", "false"] {
+            assert_eq!(
+                call("DELETE", "/images/x", Some(&format!("force={force}"))),
+                Ok(Call::RemoveImage),
+                "{force}"
+            );
+        }
+        assert_eq!(call("DELETE", "/images/x", None), Ok(Call::RemoveImage));
+        for force in ["1", "true", "True", "TRUE", "yes", "on", "t", "%31"] {
+            assert!(
+                call("DELETE", "/images/x", Some(&format!("force={force}"))).is_err(),
+                "{force}"
+            );
+        }
+    }
+
+    /// An engine that holds what it is given, by path.
+    struct Fake(HashMap<String, Value>);
+
+    impl Engine for Fake {
+        async fn read(&self, path: &str) -> Result<Option<Value>, String> {
+            Ok(self.0.get(path).cloned())
+        }
+    }
+
+    fn guard(held: &[(&str, Value)]) -> Guard<Fake> {
+        let mut rules = rules();
+        rules.bind_under.clear();
+        rules.bind_files.clear();
+        Guard::new(
+            Fake(held.iter().map(|(p, v)| (p.to_string(), v.clone())).collect()),
+            rules,
+        )
+    }
+
+    fn closed() -> (&'static str, Value) {
+        (
+            "/networks/best-peer-o-1",
+            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}}),
+        )
+    }
+
+    fn unmounted() -> Value {
+        let mut body = job();
+        body["HostConfig"].as_object_mut().unwrap().remove("Mounts");
+        body
+    }
+
+    #[tokio::test]
+    async fn the_engine_reads_only_what_was_judged_with_a_key_given_twice_once() {
+        let guard = guard(&[closed()]);
+        let text = unmounted().to_string();
+        let twice = text.replacen(
+            "\"HostConfig\":{",
+            "\"HostConfig\":{\"Privileged\":true},\"HostConfig\":{",
+            1,
+        );
+        assert_ne!(twice, text);
+        let passed = guard
+            .decide("POST", "/v1.47/containers/create", None, twice.as_bytes())
+            .await
+            .unwrap();
+        let passed: Value = serde_json::from_slice(&passed).unwrap();
+        assert_eq!(passed, unmounted());
+        assert!(!String::from_utf8(serde_json::to_vec(&passed).unwrap())
+            .unwrap()
+            .contains("Privileged"));
+    }
+
+    #[tokio::test]
+    async fn a_container_on_a_network_the_member_did_not_make_is_refused() {
+        let open = (
+            "/networks/best-peer-o-1",
+            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": false, "Labels": {"best-peer": "1"}}),
+        );
+        let body = unmounted().to_string();
+        assert!(guard(&[open])
+            .decide("POST", "/containers/create", None, body.as_bytes())
+            .await
+            .is_err());
+        assert!(guard(&[])
+            .decide("POST", "/containers/create", None, body.as_bytes())
+            .await
+            .is_err());
+        assert!(guard(&[closed()])
+            .decide("POST", "/containers/create", None, body.as_bytes())
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_call_on_a_container_or_network_of_someone_elses_is_refused_and_one_the_engine_lacks_is_its_to_answer() {
+        let guard = guard(&[
+            (
+                "/containers/mine/json",
+                json!({"Config": {"Labels": {"best-peer": "1"}}}),
+            ),
+            ("/containers/owners/json", json!({"Config": {"Labels": {}}})),
+            ("/networks/owners", json!({"Labels": {}})),
+            closed(),
+        ]);
+        assert!(guard.decide("POST", "/containers/mine/stop", None, b"").await.is_ok());
+        assert!(guard
+            .decide("POST", "/containers/owners/stop", None, b"")
+            .await
+            .unwrap_err()
+            .contains("not one the member made"));
+        assert!(guard.decide("DELETE", "/containers/gone", None, b"").await.is_ok());
+        assert!(guard.decide("DELETE", "/networks/owners", None, b"").await.is_err());
+        let connect = json!({"Container": "owners"}).to_string();
+        assert!(guard
+            .decide("POST", "/networks/best-peer-o-1/connect", None, connect.as_bytes())
+            .await
+            .is_err());
+        let connect = json!({"Container": "mine", "EndpointConfig": {"Aliases": ["door"]}}).to_string();
+        assert!(guard
+            .decide("POST", "/networks/best-peer-o-1/connect", None, connect.as_bytes())
+            .await
+            .is_ok());
+        assert!(guard
+            .decide("POST", "/networks/owners/connect", None, connect.as_bytes())
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_reference_is_given_back_only_to_the_image_it_named_before_the_members_pull() {
+        let guard = guard(&[("/images/ghcr.io/x/y:1/json", json!({"Id": "sha256:old"}))]);
+        let tag = |source: &str| format!("/images/{source}/tag");
+        let back = Some("repo=ghcr.io/x/y&tag=1");
+        assert!(
+            guard.decide("POST", &tag("sha256:old"), back, b"").await.is_err(),
+            "no pull yet"
+        );
+        assert!(guard
+            .decide("POST", "/images/create", Some("fromImage=ghcr.io/x/y&tag=1"), b"")
+            .await
+            .is_ok());
+        assert!(guard.decide("POST", &tag("sha256:other"), back, b"").await.is_err());
+        assert!(guard.decide("POST", &tag("sha256:old"), back, b"").await.is_ok());
+        assert!(
+            guard.decide("POST", &tag("sha256:old"), back, b"").await.is_err(),
+            "once"
+        );
+        assert!(guard
+            .decide("POST", "/images/create", Some("fromImage=ghcr.io/x/new&tag=1"), b"")
+            .await
+            .is_ok());
+        assert!(
+            guard
+                .decide("POST", &tag("sha256:old"), Some("repo=ghcr.io/x/new&tag=1"), b"")
+                .await
+                .is_err(),
+            "nothing was held under it"
+        );
     }
 }

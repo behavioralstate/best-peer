@@ -618,12 +618,6 @@ impl DockerRuntime {
 }
 
 impl DockerRuntime {
-    /// The same engine, its jobs' disks made, released and removed by the disk helper listening on `socket`
-    /// (`best-peer-disk`, behavioralstate/spec#169), in the directory the helper names when it is asked for its
-    /// disks now, which this peer reads for where a disk is and the room there; the bounds the helper lists with them,
-    /// its `--most-bytes` and `--most-disks`, are told by [`Runtime::most_disk_bytes`] and [`Runtime::most_disks`]. A
-    /// helper that does not answer then leaves this peer making no disk, as one that cannot mount, and says so at
-    /// start.
     /// Leaves what pulls given up hold on the engine until [`Runtime::let_go_of_pulls_given_up`] is asked, rather than
     /// letting go as each ends: the prune that lets go fails any pull under way on the engine, one the host's owner
     /// runs too, so a runtime on a machine its owner also uses asks only when it needs the room.
@@ -668,6 +662,12 @@ impl DockerRuntime {
         }
     }
 
+    /// The same engine, its jobs' disks made, released and removed by the disk helper listening on `socket`
+    /// (`best-peer-disk`, behavioralstate/spec#169), in the directory the helper names when it is asked for its
+    /// disks now, which this peer reads for where a disk is and the room there; the bounds the helper lists with them,
+    /// its `--most-bytes` and `--most-disks`, are told by [`Runtime::most_disk_bytes`] and [`Runtime::most_disks`]. A
+    /// helper that does not answer then leaves this peer making no disk, as one that cannot mount, and says so at
+    /// start.
     pub fn with_disk_helper(mut self, socket: std::path::PathBuf) -> Self {
         match ask_helper(&socket, &best_peer_disk::Request::List {}, HELPER_LISTS_WITHIN) {
             Ok(best_peer_disk::Answer::Listed {

@@ -458,19 +458,18 @@ pub struct Node {
 /// Whether the door is at a private address, on this machine or its LAN, where the urls it hands may be too.
 fn door_is_private(url: &str) -> bool {
     use std::net::ToSocketAddrs;
-    let host = crate::settings::url_host(url);
-    let bare = host.trim_start_matches('[').split(']').next().unwrap_or(host);
-    let bare = if host.starts_with('[') {
-        bare
-    } else {
-        host.rsplit_once(':').map_or(host, |(h, _)| h)
-    };
-    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
-        return !crate::image::public(ip);
+    match crate::storage::host_address(url) {
+        Ok(Some(ip)) => !crate::image::public(ip),
+        Ok(None) => reqwest::Url::parse(url)
+            .ok()
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| (h.to_string(), u.port_or_known_default().unwrap_or(443)))
+            })
+            .and_then(|(host, port)| (host.as_str(), port).to_socket_addrs().ok())
+            .is_some_and(|mut found| found.any(|a| !crate::image::public(a.ip()))),
+        Err(()) => false,
     }
-    (bare, 443)
-        .to_socket_addrs()
-        .is_ok_and(|mut found| found.any(|a| !crate::image::public(a.ip())))
 }
 
 impl Node {
@@ -1571,9 +1570,22 @@ impl Node {
             }
             return None;
         }
-        Holding::start(url, self.settings.key.clone(), self.doors.clone())
-            .inspect_err(|why| tracing::warn!(%why, "the tunnel to the gateway cannot be opened"))
-            .ok()
+        if !self.storage.private() && !crate::storage::literal_public(url) {
+            let mut refused = self.tunnel_refused.lock().unwrap();
+            if refused.as_deref() != Some(url) {
+                tracing::warn!("the platform named a gateway at an address that is not public, and its own is: the node's key does not go there, and orders get no port");
+                *refused = Some(url.to_string());
+            }
+            return None;
+        }
+        Holding::start(
+            url,
+            self.settings.key.clone(),
+            self.doors.clone(),
+            !self.storage.private(),
+        )
+        .inspect_err(|why| tracing::warn!(%why, "the tunnel to the gateway cannot be opened"))
+        .ok()
     }
 
     async fn follow_settings(&self, answer: Option<&Value>, engine_free: Option<u64>) {

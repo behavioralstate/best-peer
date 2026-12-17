@@ -169,7 +169,7 @@ fn refusal(name: &str, value: &str, why: String) -> Refusal {
 
 /// What the machine's owner wrote in its env holds against the door: the door lowers a limit the owner set and never
 /// raises it, opens no network the owner closed, and lowers the disk's floor no further than the owner's.
-fn within_the_machine(
+pub(crate) fn within_the_machine(
     name: &str,
     text: &str,
     read: &Settings,

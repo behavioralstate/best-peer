@@ -380,7 +380,7 @@ impl Read for Chunks {
 
 /// A store's url names a public address, and the client connects to the address it checked: a name that resolves to
 /// no public address is not reached, so a door cannot have the node read or write a service on its loopback or LAN.
-struct PublicOnly;
+pub(crate) struct PublicOnly;
 
 impl reqwest::dns::Resolve for PublicOnly {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
@@ -398,16 +398,21 @@ impl reqwest::dns::Resolve for PublicOnly {
     }
 }
 
-/// Whether a url's host is a public address when it is written as one; a name is held by [`PublicOnly`].
-fn literal_public(url: &str) -> bool {
-    let host = crate::settings::url_host(url);
-    let bare = host.trim_start_matches('[').split(']').next().unwrap_or(host);
-    let bare = if host.starts_with('[') {
-        bare
-    } else {
-        host.rsplit_once(':').map_or(host, |(h, _)| h)
-    };
-    bare.parse::<std::net::IpAddr>().map_or(true, crate::image::public)
+/// Whether a url's host is a public address when it is written as one; a name is held by [`PublicOnly`]. The host is the
+/// one the client itself reads from the url, so no spelling of an address it connects to reads here as a name.
+pub(crate) fn literal_public(url: &str) -> bool {
+    match host_address(url) {
+        Ok(Some(ip)) => crate::image::public(ip),
+        Ok(None) => true,
+        Err(()) => false,
+    }
+}
+
+/// The address a url's host is, as the HTTP client parses it: `None` for a name, an error for a url it does not read.
+pub(crate) fn host_address(url: &str) -> Result<Option<std::net::IpAddr>, ()> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| ())?;
+    let host = parsed.host_str().ok_or(())?;
+    Ok(host.trim_start_matches('[').trim_end_matches(']').parse().ok())
 }
 
 #[derive(Clone)]
@@ -559,6 +564,11 @@ impl Storage {
         self.stall
     }
 
+    /// Whether the urls a door hands may name private addresses, its own being at one.
+    pub fn private(&self) -> bool {
+        self.private
+    }
+
     fn allows(&self, url: &str) -> bool {
         self.cleartext.allows(url) && (self.private || literal_public(url))
     }
@@ -697,9 +707,23 @@ mod tests {
             "https://[::1]:9000/k",
             "https://169.254.169.254/latest",
             "https://localhost/k",
+            "https://127.0.0.1\\@store.example/k",
+            "https://2130706433/k",
+            "https://0x7f.1/k",
+            "https://0177.0.0.1/k",
+            "https://[::ffff:10.0.0.7]/k",
         ] {
             assert!(store.put(url, bytes::Bytes::from_static(b"x")).await.is_err(), "{url}");
         }
+        for url in [
+            "https://127.0.0.1\\@store.example/k",
+            "https://2130706433/k",
+            "https://0x7f.1/k",
+            "https://[::ffff:10.0.0.7]/k",
+        ] {
+            assert!(!literal_public(url), "{url} is read as the client reads it, an address");
+        }
+        assert!(!literal_public("not a url"));
         assert!(store.allows("https://203.0.113.9/k"));
         assert!(store.allows("https://store.example/k"));
         let private = Storage::new(

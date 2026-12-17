@@ -145,6 +145,33 @@ async fn a_value_the_platform_set_is_written_and_comes_back_over_the_env_at_the_
 }
 
 #[tokio::test]
+async fn a_saved_value_past_what_the_machines_env_now_sets_is_dropped_at_the_next_start_and_the_door_is_held_to_the_env(
+) {
+    let u = up(&[("BEST_PEER_MEMBER_JOB_PIDS", "128")]).await;
+    u.readings_times(3, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "100" })).await;
+    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "100" })));
+    let mut vars = u.vars.clone();
+    vars.insert("BEST_PEER_MEMBER_JOB_PIDS".into(), "50".into());
+    let back = started(&vars);
+    assert_eq!(back.job_pids, 50, "the owner lowered it in the env since");
+    let mut answer = serde_json::Map::new();
+    answer.insert("BEST_PEER_MEMBER_JOB_PIDS".into(), json!("100"));
+    let judged = best_peer_member::settable::judge(&back, &answer, None);
+    assert_eq!(
+        judged.refused.len(),
+        1,
+        "the saved value is checked again, not taken as applied"
+    );
+    assert!(judged.refused[0].why.contains("machine's own"));
+    let lower = best_peer_member::settable::judge(
+        &back,
+        &serde_json::Map::from_iter([("BEST_PEER_MEMBER_JOB_PIDS".into(), json!("40"))]),
+        None,
+    );
+    assert!(lower.refused.is_empty());
+}
+
+#[tokio::test]
 async fn a_node_started_on_the_file_reports_its_values_and_an_answer_equal_to_the_file_asks_no_restart() {
     let u = up_with(
         &[("BEST_PEER_MEMBER_JOB_PIDS", "128")],

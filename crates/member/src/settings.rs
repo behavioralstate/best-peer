@@ -143,6 +143,22 @@ impl Settings {
                 return Ok(machine);
             }
         };
+        let saved: settable::Values = saved
+            .into_iter()
+            .filter(|(name, value)| {
+                let one = settable::Values::from([(name.clone(), value.clone())]);
+                match machine
+                    .overlaid(&one)
+                    .and_then(|read| settable::within_the_machine(name, value, &read, &machine, &machine))
+                {
+                    Ok(()) => true,
+                    Err(why) => {
+                        tracing::warn!(setting = %name, why = %why, "a value in settings.json loosens what the machine's env sets: the node starts on the env's");
+                        false
+                    }
+                }
+            })
+            .collect();
         match machine.overlaid(&saved) {
             Ok(settings) => Ok(settings),
             Err(why) => {

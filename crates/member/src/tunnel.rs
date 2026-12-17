@@ -52,11 +52,17 @@ pub struct Holding {
 }
 
 impl Holding {
-    pub fn start(url: &str, key: Key, doors: Doors) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
+    /// Holds the tunnel at `url`; with `public_only`, a name is reached only at a public address it resolves to, as the
+    /// stores a door names are.
+    pub fn start(url: &str, key: Key, doors: Doors, public_only: bool) -> Result<Self, String> {
+        let mut client = reqwest::Client::builder()
             .connect_timeout(CONNECT_BOUND)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")));
+        if public_only {
+            client = client.dns_resolver(std::sync::Arc::new(crate::storage::PublicOnly));
+        }
+        let client = client
             .build()
             .map_err(|e| format!("the HTTP client could not be made: {e}"))?;
         let up = Arc::new(AtomicBool::new(false));
