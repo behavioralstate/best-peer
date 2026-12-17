@@ -1,0 +1,38 @@
+name: release-retry
+
+# A release run whose build was cancelled before it ran a step (GitHub gave the job no runner in time, as happens to
+# macOS) is run again by itself, its failed and cancelled jobs only, up to the run's third attempt. A run that failed
+# for any other reason (a test, a build error) is left alone: that one needs a fix, not another try.
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run it again when a job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --paginate --jq '.jobs[]')
+          unstarted=$(jq -s '[.[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0)] | length' <<<"$jobs")
+          failed=$(jq -s '[.[] | select(.conclusion == "failure")] | length' <<<"$jobs")
+          if [ "$unstarted" -gt 0 ] && [ "$failed" -eq 0 ]; then
+            echo "::notice::$unstarted job(s) got no runner on attempt $ATTEMPT: running the release's failed jobs again."
+            gh run rerun "$RUN" --repo "$REPO" --failed
+          else
+            echo "Nothing to retry: $unstarted job(s) never started, $failed failed."
+          fi

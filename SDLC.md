@@ -102,7 +102,9 @@
   and the commits since the previous release. A release is cut when someone other than the owner will run the
   binary, or when a slice's issue says a host needs it, and it is a patch: the minor or the major goes up only when the
   owner asks for it. A change to the workflow is tried with its `workflow_dispatch`, which builds and keeps the archives as
-  run artifacts and publishes nothing, whatever ref it is started from.
+  run artifacts and publishes nothing, whatever ref it is started from. A tag's run whose builds were cancelled before
+  running a step, because GitHub gave them no runner in time (as happens to macOS), is run again by `release-retry`, up
+  to its third attempt; a run that failed for any other reason is left for a fix.
 
 ## 5. A change from another maintainer, or from a contributor
 
