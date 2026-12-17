@@ -209,7 +209,9 @@ fn own(dir: &Path, names: &[String]) -> Result<(PathBuf, PathBuf, bool), String>
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let mut params = rcgen::CertificateParams::new(names.to_vec())
         .map_err(|e| format!("cannot put {names:?} on a certificate: {e}"))?;
-    params.distinguished_name.push(rcgen::DnType::CommonName, "windlet-node");
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "windlet-node");
     params.not_before = now - time::Duration::days(1);
     params.not_after = now + time::Duration::days(10 * 365);
     let pair = rcgen::KeyPair::generate().map_err(|e| format!("cannot make a key: {e}"))?;

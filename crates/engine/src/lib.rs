@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use windlet_node_gpu::Compute;
 use windlet_node_runtime::ImageRef;
-use serde::{Deserialize, Serialize};
 
 /// The engines a peer can serve a model with. The value an agent sends in `deploy-model`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

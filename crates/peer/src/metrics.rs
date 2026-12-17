@@ -17,10 +17,10 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use windlet_node_door::auth::Credential;
 use windlet_node_door::metrics::{Family, Kind, MetricsSource, METRICS_SCOPE};
 use windlet_node_gpu::DeviceId;
-use serde_json::Value;
 
 use crate::domain::Service;
 use crate::lifecycle::Peer;
@@ -111,7 +111,12 @@ async fn families(peer: &Peer, who: &Credential) -> Vec<Family> {
         Kind::Info,
         "What a device is: its name, every compute API it offers, and whether it is a whole card or a MIG instance.",
     );
-    let mut total = Family::new("windlet_node_device_memory_total_bytes", Kind::Gauge, "A device's memory.").unit("bytes");
+    let mut total = Family::new(
+        "windlet_node_device_memory_total_bytes",
+        Kind::Gauge,
+        "A device's memory.",
+    )
+    .unit("bytes");
     let mut free = Family::new(
         "windlet_node_device_memory_free_bytes",
         Kind::Gauge,

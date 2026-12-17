@@ -33,13 +33,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lifecycle::{Confine, Images, Patience, Peer, Pull};
+use tls::Tls;
+use transport::{is_loopback, Cleartext};
 use windlet_node_door::{Auth, Door, EventLog, Limits, LocalApprover, Pace, Streams};
 use windlet_node_engine::Engine;
 use windlet_node_gpu::Gpu;
 use windlet_node_runtime::{Confinement, Runtime};
-use lifecycle::{Confine, Images, Patience, Peer, Pull};
-use tls::Tls;
-use transport::{is_loopback, Cleartext};
 
 /// Where to listen, what to advertise and whether TLS serves it, from `WINDLET_NODE_LISTEN` (ip:port, default
 /// loopback), `WINDLET_NODE_ENDPOINT` (the consumer-facing base URL) and `WINDLET_NODE_TLS_CERT` with `WINDLET_NODE_TLS_KEY`
@@ -87,7 +87,9 @@ pub fn config(
             "the endpoint, from WINDLET_NODE_LISTEN, is"
         };
         let off = match (listen_off, endpoint_off) {
-            (true, true) => format!("WINDLET_NODE_LISTEN is {listen} and the endpoint's host is {host}, neither loopback"),
+            (true, true) => {
+                format!("WINDLET_NODE_LISTEN is {listen} and the endpoint's host is {host}, neither loopback")
+            }
             (true, false) => format!("WINDLET_NODE_LISTEN is {listen}, not loopback"),
             _ => format!("the endpoint's host is {host}, not loopback"),
         };
@@ -1247,10 +1249,10 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{header, Request, StatusCode};
-    use windlet_node_door::{Envelope, FakeApprover, Filter};
-    use windlet_node_runtime::{ContainerId, Network};
     use futures::StreamExt;
     use http_body_util::BodyExt;
+    use windlet_node_door::{Envelope, FakeApprover, Filter};
+    use windlet_node_runtime::{ContainerId, Network};
 
     #[test]
     fn the_admission_line_says_each_part_of_the_grant_once() {
@@ -1316,7 +1318,11 @@ mod tests {
 
     /// A peer over the fakes: the hardware given, a registry that serves the engines' images, and a signed-in
     /// agent. `log` carries a previous run's log across a restart.
-    async fn bed(gpu: Arc<windlet_node_gpu::Fake>, log: Arc<EventLog>, runtime: Arc<windlet_node_runtime::Fake>) -> Bed {
+    async fn bed(
+        gpu: Arc<windlet_node_gpu::Fake>,
+        log: Arc<EventLog>,
+        runtime: Arc<windlet_node_runtime::Fake>,
+    ) -> Bed {
         let engine_host = "engines.local";
         bed_with(
             gpu,
@@ -3883,7 +3889,9 @@ mod tests {
     async fn what_a_member_says_of_the_device_an_order_by_size_went_to_is_told_in_the_sizes_terms() {
         // The instance the member reports cannot be handed to a container: its engine says so, naming it.
         let mut gpu = windlet_node_gpu::Fake::new().with_driver("fake 1.0");
-        gpu = gpu.with_device(windlet_node_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
+        gpu = gpu.with_device(windlet_node_gpu::Fake::mig_instance(
+            "MIG-1", "A100", "1g.10gb", 9, "13.0",
+        ));
         let b = bed(
             Arc::new(gpu),
             Arc::new(EventLog::ephemeral()),
@@ -3932,9 +3940,12 @@ mod tests {
         // The member takes the order, then its engine refuses the start in words that name the instance.
         let runtime = Arc::new(windlet_node_runtime::Fake::new(vec!["MIG-1".into()], vec![]));
         runtime.refuse_starts("could not select device driver \"nvidia\" for MIG-1");
-        let gpu = windlet_node_gpu::Fake::new()
-            .with_driver("fake 1.0")
-            .with_device(windlet_node_gpu::Fake::mig_instance("MIG-1", "A100", "1g.10gb", 9, "13.0"));
+        let gpu =
+            windlet_node_gpu::Fake::new()
+                .with_driver("fake 1.0")
+                .with_device(windlet_node_gpu::Fake::mig_instance(
+                    "MIG-1", "A100", "1g.10gb", 9, "13.0",
+                ));
         let b = bed(Arc::new(gpu), Arc::new(EventLog::ephemeral()), runtime).await;
         let (key_b, member_log) = (b.key.clone(), b.peer.log.clone());
         let site = site(vec![(B, b)]).await;
@@ -7395,7 +7406,12 @@ mod tests {
         ] {
             let why = config(listen, endpoint, None, None, Cleartext::Loopback).unwrap_err();
             assert!(why.contains(off), "{why}");
-            for named in ["cleartext", "https://", "WINDLET_NODE_TLS_CERT", "WINDLET_NODE_CLEARTEXT=vpn"] {
+            for named in [
+                "cleartext",
+                "https://",
+                "WINDLET_NODE_TLS_CERT",
+                "WINDLET_NODE_CLEARTEXT=vpn",
+            ] {
                 assert!(why.contains(named), "{named} in {why}");
             }
             let opens = if endpoint.is_some() {
@@ -8135,7 +8151,9 @@ mod tests {
         let bed = bed_with(
             card(),
             Arc::new(EventLog::ephemeral()),
-            Arc::new(windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting(&[0, 40, 100, 25, 60, 100])),
+            Arc::new(
+                windlet_node_runtime::Fake::new(vec!["gpu-0".into()], vec![]).reporting(&[0, 40, 100, 25, 60, 100]),
+            ),
             Arc::new(windlet_node_engine::Fake::new()),
             "engines.local",
             None,
@@ -10231,7 +10249,10 @@ mod tests {
         );
         for runtime in ["native", "fake"] {
             let refused = model_store(Some(&at), Some(runtime)).unwrap_err();
-            assert!(refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")), "{refused}");
+            assert!(
+                refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")),
+                "{refused}"
+            );
         }
     }
 
@@ -10255,7 +10276,10 @@ mod tests {
         );
         for runtime in ["native", "fake"] {
             let refused = disk_helper(Some("/run/windlet-node-disk.sock"), Some(runtime)).unwrap_err();
-            assert!(refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")), "{refused}");
+            assert!(
+                refused.contains(&format!("WINDLET_NODE_RUNTIME={runtime}")),
+                "{refused}"
+            );
         }
     }
 
@@ -10475,7 +10499,10 @@ mod tests {
         // The engine's image, held, is not pulled for a deploy either.
         bed.deployed("h2", "llama3.2:3b", 4).await;
         assert_eq!(bed.log_of("h2")[1].data["held"], true);
-        assert!(!runtime.pulled().iter().any(|i| i.0 == windlet_node_engine::OLLAMA_IMAGE));
+        assert!(!runtime
+            .pulled()
+            .iter()
+            .any(|i| i.0 == windlet_node_engine::OLLAMA_IMAGE));
         // Neither held nor in a registry: the job fails with the fix, after one pull.
         let (s, _) = bed
             .send("h3", "RunJob", "run-job", json!({ "image": "nobody/nothing:1" }))
@@ -12774,7 +12801,11 @@ mod tests {
             Some(5.0)
         );
         assert_eq!(
-            sample(&m, "windlet_node_commands_accepted_total", &[("command", "DeployModel")]),
+            sample(
+                &m,
+                "windlet_node_commands_accepted_total",
+                &[("command", "DeployModel")]
+            ),
             Some(1.0)
         );
         assert_eq!(
@@ -12922,7 +12953,11 @@ mod tests {
             "{text}"
         );
         assert_eq!(
-            sample(&m, "windlet_node_commands_accepted_total", &[("command", "DeployModel")]),
+            sample(
+                &m,
+                "windlet_node_commands_accepted_total",
+                &[("command", "DeployModel")]
+            ),
             Some(1.0)
         );
         assert_eq!(

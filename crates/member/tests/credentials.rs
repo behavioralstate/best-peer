@@ -5,11 +5,11 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::Node;
-use windlet_node_runtime::ImageRef;
 use serde_json::Value;
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::Node;
+use windlet_node_runtime::ImageRef;
 
 const PULL_TOKEN: &str = "pull-token-that-must-never-be-logged";
 const IMAGE: &str = "registry.door.example/account-2/qwen-coder:1";

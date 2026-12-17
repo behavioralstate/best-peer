@@ -11,6 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+use tokio::sync::{broadcast, Semaphore};
 use windlet_node_door::auth::{holder_of_hash, Credential};
 use windlet_node_door::{BestError, Emitter, Envelope, EventLog};
 use windlet_node_engine::{Engine, EngineError, Kind, Message, Options, Source};
@@ -18,11 +23,6 @@ use windlet_node_gpu::{Compute, DeviceId, Gpu, Host};
 use windlet_node_runtime::{
     Confinement, ContainerId, Event as RuntimeEvent, Isolation, Mount, Runtime, RuntimeError, Spec,
 };
-use serde::Deserialize;
-use serde_json::{json, Value};
-use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
-use tokio::sync::{broadcast, Semaphore};
 
 use crate::domain::Service;
 use crate::holdings::Holdings;
@@ -1657,7 +1657,11 @@ impl Peer {
     /// `missing`, since a tag may have moved; one pinned by digest, or any under `missing`, is not pulled when the
     /// engine holds it, so a host with no way to a registry runs what it holds, told at 100 at once. Says whether it
     /// was held.
-    async fn ensure(self: &Arc<Self>, em: &Emitter, image: &windlet_node_runtime::ImageRef) -> Result<bool, RuntimeError> {
+    async fn ensure(
+        self: &Arc<Self>,
+        em: &Emitter,
+        image: &windlet_node_runtime::ImageRef,
+    ) -> Result<bool, RuntimeError> {
         let pinned = image.0.contains('@');
         if (pinned || self.images.pull == Pull::Missing) && self.runtime.holds(image).await? {
             self.pulling(em, image)(Some(100));
@@ -1682,7 +1686,11 @@ impl Peer {
     }
 
     /// The progress sink of a pull: ImagePulling facts under the command's correlation, at the pace a consumer reads.
-    fn pulling(self: &Arc<Self>, em: &Emitter, image: &windlet_node_runtime::ImageRef) -> windlet_node_runtime::Progress {
+    fn pulling(
+        self: &Arc<Self>,
+        em: &Emitter,
+        image: &windlet_node_runtime::ImageRef,
+    ) -> windlet_node_runtime::Progress {
         let (me, em, image, pace) = (self.clone(), em.clone(), image.0.clone(), Pace::default());
         Arc::new(move |pct| {
             if pace.due(pct) {

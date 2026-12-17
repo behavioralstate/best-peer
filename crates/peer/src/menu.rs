@@ -7,10 +7,10 @@
 
 use std::collections::HashSet;
 
-use windlet_node_door::BestError;
-use windlet_node_gpu::{Compute, Device, DeviceId, Host};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use windlet_node_door::BestError;
+use windlet_node_gpu::{Compute, Device, DeviceId, Host};
 
 use crate::domain;
 use crate::state::State;
@@ -240,8 +240,8 @@ fn host_memory(whole: &Host, d: &Device) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windlet_node_gpu::Fake;
     use std::time::SystemTime;
+    use windlet_node_gpu::Fake;
 
     const GB: u64 = 1 << 30;
 

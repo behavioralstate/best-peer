@@ -36,12 +36,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use windlet_node_disk::kept_free;
-use windlet_node_gpu::DeviceId;
-use windlet_node_runtime::{
-    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
-    RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
-};
 use bollard::auth::DockerCredentials;
 use bollard::container::LogOutput;
 use bollard::models::{
@@ -57,6 +51,12 @@ use bollard::query_parameters::{
 use bollard::Docker;
 use futures::StreamExt;
 use tokio::sync::broadcast;
+use windlet_node_disk::kept_free;
+use windlet_node_gpu::DeviceId;
+use windlet_node_runtime::{
+    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
+    RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
+};
 
 const LABEL: &str = "windlet-node";
 const NAME_LABEL: &str = "windlet-node.name";
@@ -749,7 +749,9 @@ const HELPER_FAILED: &str =
 fn not_answered(answer: windlet_node_disk::Answer, expected: &str) -> RuntimeError {
     use windlet_node_disk::Refusal;
     match answer {
-        windlet_node_disk::Answer::Refused { code, reason } if !matches!(code, Refusal::Failed | Refusal::NotThePeer) => {
+        windlet_node_disk::Answer::Refused { code, reason }
+            if !matches!(code, Refusal::Failed | Refusal::NotThePeer) =>
+        {
             RuntimeError::NoDisk(format!("the disk helper refused ({code}): {reason}"))
         }
         other => {

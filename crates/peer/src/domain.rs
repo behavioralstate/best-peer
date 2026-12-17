@@ -14,12 +14,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use windlet_node_door::auth::{holder_of_hash, Credential};
-use windlet_node_door::{Auth, BestError, Catalogue, CommandDef, Emitter, Envelope, EventDef, QueryDef};
-use windlet_node_gpu::Host;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use windlet_node_door::auth::{holder_of_hash, Credential};
+use windlet_node_door::{Auth, BestError, Catalogue, CommandDef, Emitter, Envelope, EventDef, QueryDef};
+use windlet_node_gpu::Host;
 
 /// What stands behind the lifecycle surface: the handlers of its two queries and five commands, with the checks that
 /// admit each command before it is recorded.

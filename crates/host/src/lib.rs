@@ -6,8 +6,8 @@
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use windlet_node_gpu::{Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Vendor};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
+use windlet_node_gpu::{Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Vendor};
 
 pub struct HostCpu {
     system: Mutex<System>,

@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::{json, Value};
+use support::*;
 use windlet_node_member::node::{RESTARTING_FOR_SETTINGS, SETTINGS_CHANGED_EXIT};
 use windlet_node_member::settable::MOST_WHY_CHARS;
 use windlet_node_member::{Ended, Node, Settings};
-use serde_json::{json, Value};
-use support::*;
 
 const GIB: u64 = 1 << 30;
 
@@ -129,7 +129,8 @@ impl Up {
 async fn a_value_the_platform_set_is_written_and_comes_back_over_the_env_at_the_next_start() {
     let u = up(&[("WINDLET_NODE_MEMBER_JOB_PIDS", "128")]).await;
     assert_eq!(u.now().await["Values"]["WINDLET_NODE_MEMBER_JOB_PIDS"], 128);
-    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" })).await;
+    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" }))
+        .await;
     assert_eq!(u.file(), Some(json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" })));
     assert_eq!(
         u.now().await["Values"]["WINDLET_NODE_MEMBER_JOB_PIDS"],
@@ -148,7 +149,8 @@ async fn a_value_the_platform_set_is_written_and_comes_back_over_the_env_at_the_
 async fn a_saved_value_past_what_the_machines_env_now_sets_is_dropped_at_the_next_start_and_the_door_is_held_to_the_env(
 ) {
     let u = up(&[("WINDLET_NODE_MEMBER_JOB_PIDS", "128")]).await;
-    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "100" })).await;
+    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "100" }))
+        .await;
     assert_eq!(u.file(), Some(json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "100" })));
     let mut vars = u.vars.clone();
     vars.insert("WINDLET_NODE_MEMBER_JOB_PIDS".into(), "50".into());
@@ -181,7 +183,8 @@ async fn a_node_started_on_the_file_reports_its_values_and_an_answer_equal_to_th
     .await;
     let before = std::fs::metadata(saved_at(&u.data)).unwrap().modified().unwrap();
     assert_eq!(u.now().await["Values"]["WINDLET_NODE_MEMBER_JOB_PIDS"], 64);
-    u.readings_times(4, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" })).await;
+    u.readings_times(4, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" }))
+        .await;
     assert!(u.waiting().iter().all(|w| !w));
     assert_eq!(
         std::fs::metadata(saved_at(&u.data)).unwrap().modified().unwrap(),
@@ -192,7 +195,8 @@ async fn a_node_started_on_the_file_reports_its_values_and_an_answer_equal_to_th
 #[tokio::test]
 async fn the_written_file_is_private_and_nothing_half_written_stays_beside_it() {
     let u = up(&[]).await;
-    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" })).await;
+    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" }))
+        .await;
     let mode = std::fs::metadata(saved_at(&u.data)).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     let names: Vec<String> = std::fs::read_dir(&u.data)
@@ -206,7 +210,8 @@ async fn the_written_file_is_private_and_nothing_half_written_stays_beside_it() 
 #[tokio::test]
 async fn a_changed_value_starts_its_count_again_and_several_changes_cost_one_write() {
     let u = up(&[]).await;
-    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" }))
+        .await;
     assert_eq!(u.file(), None, "two readings are not yet three");
     u.readings(json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "512" })).await;
     assert_eq!(u.file(), None, "a new value holds for its own three");
@@ -220,7 +225,8 @@ async fn a_changed_value_starts_its_count_again_and_several_changes_cost_one_wri
 #[tokio::test]
 async fn a_change_taken_back_before_it_holds_is_no_longer_waited_for() {
     let u = up(&[]).await;
-    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" }))
+        .await;
     u.readings(json!({})).await;
     assert_eq!(u.now().await["Waiting"], false);
     assert_eq!(u.file(), None);
@@ -237,7 +243,8 @@ async fn a_pinned_setting_is_ignored_and_reported_and_a_value_merely_in_the_env_
         ("WINDLET_NODE_MEMBER_JOB_FILES", "1024"),
     ])
     .await;
-    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(3, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" }))
+        .await;
     assert_eq!(u.file(), None);
     let now = u.now().await;
     assert_eq!(
@@ -399,7 +406,8 @@ async fn an_answer_with_no_settings_changes_nothing_at_all() {
         3,
     )
     .await;
-    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" })).await;
+    u.readings_times(2, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "64" }))
+        .await;
     for body in [
         "{}",
         "not an answer",
@@ -442,7 +450,8 @@ async fn an_emptied_object_goes_back_to_the_machines_own_value() {
 async fn the_change_waits_while_an_order_runs_with_waiting_told_and_takes_nothing_from_it() {
     let u = up(&[]).await;
     record(&u.data, "order-1", Some("container-1"));
-    u.readings_times(6, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(6, json!({ "WINDLET_NODE_MEMBER_JOB_PIDS": "256" }))
+        .await;
     assert_eq!(u.file(), None);
     assert_eq!(u.waiting(), vec![false, true, true, true, true, true]);
     let last = u.fake.received("ReportReadings").last().unwrap().data().clone();
@@ -533,7 +542,8 @@ async fn applying_is_logged_and_values_in_force_are_said_at_start() {
     let text = log.text();
     assert!(text.contains("in force over its env"), "{text}");
     assert!(
-        text.contains("WINDLET_NODE_MEMBER_JOB_PIDS=\\\"256\\\"") || text.contains("WINDLET_NODE_MEMBER_JOB_PIDS=\"256\""),
+        text.contains("WINDLET_NODE_MEMBER_JOB_PIDS=\\\"256\\\"")
+            || text.contains("WINDLET_NODE_MEMBER_JOB_PIDS=\"256\""),
         "{text}"
     );
     u.readings(json!({ "WINDLET_NODE_MEMBER_JOB_FILES": "2048" })).await;
@@ -566,7 +576,11 @@ async fn a_damaged_file_never_stops_the_start() {
         r#"{ "WINDLET_NODE_MEMBER_JOB_PIDS": "64", "WINDLET_NODE_MEMBER_READINGS_SECONDS": "0" }"#,
     ] {
         let u = up_with(&[("WINDLET_NODE_MEMBER_JOB_PIDS", "128")], Some(damaged), 3).await;
-        assert_eq!(u.now().await["Values"]["WINDLET_NODE_MEMBER_JOB_PIDS"], 128, "{damaged}");
+        assert_eq!(
+            u.now().await["Values"]["WINDLET_NODE_MEMBER_JOB_PIDS"],
+            128,
+            "{damaged}"
+        );
     }
     assert_eq!(log.text().matches("starts from its env alone").count(), 5);
 }
@@ -576,7 +590,11 @@ async fn a_directory_in_the_files_place_never_stops_the_start() {
     let (log, _guard) = capture();
     let data = data_dir();
     private_dir(&saved_at(&data));
-    let vars = with_data("http://localhost:5180", &data, &[("WINDLET_NODE_MEMBER_JOB_PIDS", "128")]);
+    let vars = with_data(
+        "http://localhost:5180",
+        &data,
+        &[("WINDLET_NODE_MEMBER_JOB_PIDS", "128")],
+    );
     assert_eq!(started(&vars).job_pids, 128);
     assert!(log.text().contains("starts from its env alone"));
 }

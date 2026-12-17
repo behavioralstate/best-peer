@@ -5,10 +5,10 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::Node;
 use serde_json::json;
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::Node;
 
 #[tokio::test(flavor = "current_thread")]
 async fn an_engine_error_naming_the_device_reaches_neither_the_log_nor_the_reason_with_its_id() {

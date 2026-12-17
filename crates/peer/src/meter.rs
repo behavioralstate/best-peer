@@ -16,10 +16,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
-use windlet_node_door::{BestError, Envelope, EventLog};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use windlet_node_door::{BestError, Envelope, EventLog};
 
 /// Where a job's price or factor changed: from `from` on, until the next cut or the job's end.
 #[derive(Clone, Debug, PartialEq)]

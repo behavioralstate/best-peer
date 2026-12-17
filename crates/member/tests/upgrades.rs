@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use support::*;
 use windlet_node_member::node::DRAINED_READINGS;
 use windlet_node_member::Node;
-use support::*;
 
 const OWN: &str = "1111111111111111111111111111111111111111";
 const WANTED: &str = "2222222222222222222222222222222222222222";

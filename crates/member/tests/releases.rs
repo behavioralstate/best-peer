@@ -5,11 +5,11 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
+use support::*;
+use tokio::sync::oneshot;
 use windlet_node_member::releases::latest;
 use windlet_node_member::settings::Cleartext;
 use windlet_node_member::Node;
-use support::*;
-use tokio::sync::oneshot;
 
 const MINE: &str = "1111111111111111111111111111111111111111";
 const NEXT: &str = "2222222222222222222222222222222222222222";

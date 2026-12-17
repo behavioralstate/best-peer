@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windlet_node_runtime::{Following, Output, Written};
 use serde_json::{json, Value};
+use windlet_node_runtime::{Following, Output, Written};
 
 use crate::platform::{Platform, Sent, LONGEST_THROTTLE};
 

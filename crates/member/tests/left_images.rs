@@ -5,11 +5,11 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::{Ended, Node};
-use windlet_node_runtime::{ImageRef, Runtime};
 use serde_json::Value;
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::{Ended, Node};
+use windlet_node_runtime::{ImageRef, Runtime};
 
 const TRAIN: &str = "ghcr.io/example/train:1";
 const OTHER: &str = "ghcr.io/example/other:1";
@@ -279,8 +279,9 @@ async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_i
 
 #[tokio::test]
 async fn a_pull_that_ran_beside_another_counts_no_room_since_neither_can_tell_its_own() {
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry(),
+    );
     engine.set_image_room(Some(500 << 30));
     engine.set_disk_room(100 << 30);
     let gate = engine.hold_pulls();

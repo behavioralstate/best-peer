@@ -4,11 +4,11 @@ mod support;
 
 use std::sync::Arc;
 
-use windlet_node_member::Node;
-use windlet_node_runtime::ContainerId;
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::Node;
+use windlet_node_runtime::ContainerId;
 
 const SMALL: &str = "MIG-test-1g";
 const LARGE: &str = "MIG-test-3g";

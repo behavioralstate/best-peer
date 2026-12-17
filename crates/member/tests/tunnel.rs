@@ -7,10 +7,6 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windlet_node_member::node::door_of;
-use windlet_node_member::proxy::{self, RELAY_PORT};
-use windlet_node_member::Node;
-use windlet_node_runtime::Network;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use support::*;
@@ -18,6 +14,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio_yamux::{Config, Control, Session};
+use windlet_node_member::node::door_of;
+use windlet_node_member::proxy::{self, RELAY_PORT};
+use windlet_node_member::Node;
+use windlet_node_runtime::Network;
 
 const DISK: u64 = 1 << 20;
 const ORDER: &str = "order-1";
@@ -354,9 +354,12 @@ async fn an_order_with_a_port_and_sites_gets_both_of_the_door() {
     up.fake.tell(1, placed).await;
     up.until_told(ORDER, "JobStarted").await;
 
-    let door = futures::executor::block_on(windlet_node_runtime::Runtime::named(up.engine.as_ref(), &door_of(ORDER)))
-        .unwrap()
-        .unwrap();
+    let door = futures::executor::block_on(windlet_node_runtime::Runtime::named(
+        up.engine.as_ref(),
+        &door_of(ORDER),
+    ))
+    .unwrap()
+    .unwrap();
     let env: HashMap<String, String> = up.engine.spec_of(&door).unwrap().env.into_iter().collect();
     assert_eq!(env["WINDLET_NODE_MEMBER_SITES"], "registry.ollama.ai");
     assert_eq!(env["WINDLET_NODE_MEMBER_JOB_PORT"], "11434");

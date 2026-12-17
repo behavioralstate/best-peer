@@ -6,11 +6,11 @@
 use std::io::Read;
 use std::time::Duration;
 
-use windlet_node_door::BestError;
-use windlet_node_engine::Image;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use windlet_node_door::BestError;
+use windlet_node_engine::Image;
 
 /// The most images one prompt may show.
 pub const MOST: usize = 4;

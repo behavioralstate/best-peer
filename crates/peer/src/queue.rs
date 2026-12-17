@@ -9,11 +9,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use windlet_node_door::auth::hash_key;
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use windlet_node_door::auth::hash_key;
 
 use windlet_node_gpu::Host;
 

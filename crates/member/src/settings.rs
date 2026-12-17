@@ -1112,7 +1112,9 @@ mod tests {
         };
         assert!(!read("door").unwrap().upgrades_manual);
         assert!(read("manual").unwrap().upgrades_manual);
-        assert!(read("automatic").unwrap_err().starts_with("WINDLET_NODE_MEMBER_UPGRADES"));
+        assert!(read("automatic")
+            .unwrap_err()
+            .starts_with("WINDLET_NODE_MEMBER_UPGRADES"));
     }
 
     #[test]
@@ -1129,7 +1131,10 @@ mod tests {
             .unwrap_err()
             .starts_with("WINDLET_NODE_MEMBER_UPDATE_CHECK"));
         let mut local = complete();
-        local.push(("WINDLET_NODE_MEMBER_RELEASES", "http://127.0.0.1:8080/windlet-node-member/"));
+        local.push((
+            "WINDLET_NODE_MEMBER_RELEASES",
+            "http://127.0.0.1:8080/windlet-node-member/",
+        ));
         assert_eq!(
             Settings::read(env(&local)).unwrap().releases.as_deref(),
             Some("http://127.0.0.1:8080/windlet-node-member")

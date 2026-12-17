@@ -5,14 +5,14 @@
 //! correlation came before it); nothing else is touched, and nothing of another
 //! holder's: a correlation the sender does not own is refused as a read of it is.
 
-use windlet_node_door::auth::Credential;
 use std::collections::{BTreeMap, HashMap};
+use windlet_node_door::auth::Credential;
 
-use windlet_node_door::{BestError, Emitter, Envelope, EventLog, Redacted, Stored};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use windlet_node_door::{BestError, Emitter, Envelope, EventLog, Redacted, Stored};
 
 /// The events whose data carries what a prompt said or got: what `forget` strips.
 const CONTENT_EVENTS: &[&str] = &["PromptAnswered", "PromptFailed"];

@@ -16,10 +16,10 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Form, Json};
-use windlet_node_door::Auth;
-use windlet_node_gpu::{Availability, DeviceId, Host, Usage};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
+use windlet_node_door::Auth;
+use windlet_node_gpu::{Availability, DeviceId, Host, Usage};
 
 /// How often the driver is read for the owner's use.
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(5);

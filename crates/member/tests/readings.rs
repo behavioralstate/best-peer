@@ -5,9 +5,9 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::{Ended, Node};
 use serde_json::json;
 use support::*;
+use windlet_node_member::{Ended, Node};
 
 #[tokio::test]
 async fn readings_carry_the_devices_with_their_availability_and_isolation_under_the_nodes_key() {
@@ -69,7 +69,10 @@ async fn readings_say_the_largest_image_the_node_pulls_and_none_when_it_sets_no_
         (Some("1025T"), None),
     ] {
         let fake = FakePlatform::start().await;
-        let env: Vec<(&str, &str)> = set.map(|b| ("WINDLET_NODE_MEMBER_IMAGE_BOUND", b)).into_iter().collect();
+        let env: Vec<(&str, &str)> = set
+            .map(|b| ("WINDLET_NODE_MEMBER_IMAGE_BOUND", b))
+            .into_iter()
+            .collect();
         let node = Node::new(settings(&fake.url, &env), Arc::new(card()), Arc::new(engine()), quick())
             .await
             .unwrap();
@@ -150,7 +153,10 @@ async fn readings_ask_an_engine_that_keeps_not_saying_its_room_again_only_after_
 async fn readings_say_a_job_network_only_when_the_owner_turned_it_on() {
     for (set, told) in [(None, None), (Some("off"), None), (Some("on"), Some(true))] {
         let fake = FakePlatform::start().await;
-        let env: Vec<(&str, &str)> = set.map(|s| ("WINDLET_NODE_MEMBER_JOB_NETWORK", s)).into_iter().collect();
+        let env: Vec<(&str, &str)> = set
+            .map(|s| ("WINDLET_NODE_MEMBER_JOB_NETWORK", s))
+            .into_iter()
+            .collect();
         let node = Node::new(settings(&fake.url, &env), Arc::new(card()), Arc::new(engine()), quick())
             .await
             .unwrap();
@@ -496,7 +502,10 @@ async fn with_the_owners_use_turned_off_a_used_card_stays_free() {
     let node = Node::new(
         settings(
             &fake.url,
-            &[("WINDLET_NODE_MEMBER_BUSY", "off"), ("WINDLET_NODE_MEMBER_BUSY_AFTER", "1s")],
+            &[
+                ("WINDLET_NODE_MEMBER_BUSY", "off"),
+                ("WINDLET_NODE_MEMBER_BUSY_AFTER", "1s"),
+            ],
         ),
         Arc::new(gpu),
         Arc::new(engine()),

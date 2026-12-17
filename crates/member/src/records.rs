@@ -655,7 +655,10 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
         let why = Records::open(&data, "lab-a", "account-1").err().unwrap();
-        assert!(why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("755"), "{why}");
+        assert!(
+            why.starts_with("WINDLET_NODE_MEMBER_DATA") && why.contains("755"),
+            "{why}"
+        );
         assert_eq!(
             std::fs::metadata(&data).unwrap().permissions().mode() & 0o777,
             0o755,

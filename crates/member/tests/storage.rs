@@ -7,15 +7,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::{json, Value};
+use support::*;
+use tokio::sync::oneshot;
 use windlet_node_member::node::{
     INPUTS_NEED_DISK, INPUTS_NOT_FETCHED, NODE_RESTARTED, NO_DISK, OUTPUT_LARGER, OUTPUT_LATE, OUTPUT_REFUSED,
     PROBE_DISK,
 };
 use windlet_node_member::Node;
 use windlet_node_runtime::{ContainerId, Network, Runtime};
-use serde_json::{json, Value};
-use support::*;
-use tokio::sync::oneshot;
 
 const DISK: u64 = 1 << 20;
 
@@ -599,7 +599,15 @@ async fn an_input_the_store_no_longer_has_fails_the_order_before_it_starts() {
 async fn an_archive_with_a_parent_an_absolute_path_a_link_or_a_device_fails_the_order_and_writes_nothing_outside() {
     let hostile: Vec<Vec<u8>> = vec![
         gz(|b| entry(b, "../escape", tar::EntryType::Regular, None, b"x")),
-        gz(|b| entry(b, "/tmp/windlet-node-member-escape", tar::EntryType::Regular, None, b"x")),
+        gz(|b| {
+            entry(
+                b,
+                "/tmp/windlet-node-member-escape",
+                tar::EntryType::Regular,
+                None,
+                b"x",
+            )
+        }),
         gz(|b| entry(b, "l", tar::EntryType::Symlink, Some("/etc"), b"")),
         gz(|b| entry(b, "n", tar::EntryType::Char, None, b"")),
     ];
@@ -1927,7 +1935,14 @@ fn placed_on_sites(order: &str, disk: u64, sites: &[&str]) -> Value {
 
 async fn up_with_the_network(engine: Arc<windlet_node_runtime::Fake>, data: String) -> Up {
     let runtime: Arc<dyn Runtime> = engine.clone();
-    Up::configured(engine, runtime, data, &[("WINDLET_NODE_MEMBER_JOB_NETWORK", "on")], |_| {}).await
+    Up::configured(
+        engine,
+        runtime,
+        data,
+        &[("WINDLET_NODE_MEMBER_JOB_NETWORK", "on")],
+        |_| {},
+    )
+    .await
 }
 
 fn named(up: &Up, name: &str) -> Option<ContainerId> {

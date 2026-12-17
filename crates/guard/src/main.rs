@@ -29,7 +29,6 @@ mod serve {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use windlet_node_docker_guard::{Engine, Guard, Rules};
     use bytes::Bytes;
     use http_body_util::combinators::BoxBody;
     use http_body_util::{BodyExt, Full, Limited};
@@ -41,6 +40,7 @@ mod serve {
     use hyper_util::rt::TokioIo;
     use serde_json::Value;
     use tokio::net::{UnixListener, UnixStream};
+    use windlet_node_docker_guard::{Engine, Guard, Rules};
 
     /// The most a request's body may hold: a container's or network's description is a few kilobytes.
     const MOST_BODY: usize = 1 << 20;

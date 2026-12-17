@@ -631,7 +631,8 @@ mod tests {
 
     #[test]
     fn the_peer_is_found_in_the_passwd_file_by_its_name_or_its_uid_with_its_primary_group() {
-        let passwd = "root:x:0:0:root:/root:/bin/bash\nwindlet-node:x:990:985::/var/lib/windlet-node:/usr/sbin/nologin\n";
+        let passwd =
+            "root:x:0:0:root:/root:/bin/bash\nwindlet-node:x:990:985::/var/lib/windlet-node:/usr/sbin/nologin\n";
         assert_eq!(peer_in(passwd, "windlet-node"), Some(PEER));
         assert_eq!(peer_in(passwd, "990"), Some(PEER));
         assert_eq!(peer_in(passwd, "nobody"), None);

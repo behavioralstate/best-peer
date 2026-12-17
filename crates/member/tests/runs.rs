@@ -5,11 +5,11 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::Node;
-use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::Node;
+use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime};
 
 struct Up {
     fake: FakePlatform,
@@ -608,9 +608,10 @@ async fn an_image_the_node_pulled_is_removed_once_its_run_ends() {
 
 #[tokio::test]
 async fn an_image_the_node_downloaded_is_shared_by_its_next_order_and_removed_once_the_last_using_it_ends() {
-    let up =
-        Up::with(windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry())
-            .await;
+    let up = Up::with(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into(), "GPU-test-1".into()], vec![]).with_open_registry(),
+    )
+    .await;
     let image = ImageRef("ghcr.io/example/train:1".into());
     up.fake.tell(1, placed_with_floor("order-1", DEVICE, 256 << 20)).await;
     up.until_told("order-1", "JobStarted").await;
@@ -1053,7 +1054,13 @@ async fn an_image_that_unpacks_past_its_bound_where_the_room_cannot_be_read_is_j
     engine.set_image_room(None);
     let large = ImageRef("ghcr.io/example/large:1".into());
     engine.unpacks(large.clone(), 30 << 30);
-    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "0")], quick()).await;
+    let up = Up::built(
+        engine.clone(),
+        engine,
+        &[("WINDLET_NODE_MEMBER_DISK_FLOOR", "0")],
+        quick(),
+    )
+    .await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &large.0, &[])).await;
     let failed = up.until_told("order-1", "JobFailed").await;
     assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
@@ -1706,7 +1713,9 @@ async fn output_that_could_not_be_followed_to_its_end_is_sent_with_no_last_piece
         .await
         .unwrap();
     follower
-        .send(Err(windlet_node_runtime::RuntimeError::Engine("the feed was cut".into())))
+        .send(Err(windlet_node_runtime::RuntimeError::Engine(
+            "the feed was cut".into(),
+        )))
         .await
         .unwrap();
     assert!(
@@ -1725,7 +1734,13 @@ async fn output_that_could_not_be_followed_to_its_end_is_sent_with_no_last_piece
 #[tokio::test]
 async fn a_node_whose_owner_bounds_the_output_at_zero_sends_none_of_it() {
     let engine = Arc::new(engine());
-    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_LOG_BOUND", "0")], quick()).await;
+    let up = Up::built(
+        engine.clone(),
+        engine,
+        &[("WINDLET_NODE_MEMBER_LOG_BOUND", "0")],
+        quick(),
+    )
+    .await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "ghcr.io/example/train:1", &[]))
         .await;
@@ -1830,7 +1845,13 @@ async fn a_wider_list_allows_quay_io() {
 #[tokio::test]
 async fn a_lone_star_allows_any_registry_and_still_refuses_a_local_one() {
     let engine = Arc::new(engine());
-    let up = Up::built(engine.clone(), engine, &[("WINDLET_NODE_MEMBER_REGISTRIES", "*")], quick()).await;
+    let up = Up::built(
+        engine.clone(),
+        engine,
+        &[("WINDLET_NODE_MEMBER_REGISTRIES", "*")],
+        quick(),
+    )
+    .await;
     up.fake
         .tell(1, placed("order-1", NODE, DEVICE, "localhost:5000/x", &[]))
         .await;

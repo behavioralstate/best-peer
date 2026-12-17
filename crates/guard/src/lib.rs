@@ -801,7 +801,10 @@ mod tests {
     #[test]
     fn a_bind_is_passed_to_the_check_and_its_refusal_said() {
         let refused = judge_create(&job(), &rules(), |_| Err("a link".into()), |_| true).unwrap_err();
-        assert!(refused.contains("/var/lib/windlet-node-disk/o-1/in: a link"), "{refused}");
+        assert!(
+            refused.contains("/var/lib/windlet-node-disk/o-1/in: a link"),
+            "{refused}"
+        );
         let file = with(
             &["HostConfig", "Mounts"],
             json!([{"Target": "/p", "Source": "/usr/local/bin/windlet-node", "Type": "bind", "ReadOnly": true}]),

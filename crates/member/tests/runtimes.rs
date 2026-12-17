@@ -5,9 +5,9 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
+use support::*;
 use windlet_node_member::Node;
 use windlet_node_runtime::{ImageRef, Runtime};
-use support::*;
 
 const RUNTIME: &str = "llama.cpp-server-cuda";
 const IMAGE: &str =
@@ -86,8 +86,9 @@ async fn a_runtime_the_host_held_before_is_never_pulled_recorded_or_removed() {
     let fake = FakePlatform::start().await;
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry(),
+    );
     let node = node_over(&fake, engine.clone(), &[]).await;
 
     node.keep_runtimes().await;
@@ -192,7 +193,10 @@ async fn turned_off_the_node_asks_nothing_and_removes_the_runtimes_it_downloaded
     let node = node_again(
         &fake,
         engine.clone(),
-        &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_RUNTIMES", "off")],
+        &[
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_RUNTIMES", "off"),
+        ],
     )
     .await;
     node.keep_runtimes().await;
@@ -213,7 +217,10 @@ async fn a_runtime_whose_pull_fails_stays_recorded_and_is_pulled_at_the_next_sta
     let node = node_over(
         &fake,
         engine.clone(),
-        &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_IMAGE_BOUND", "1G")],
+        &[
+            ("WINDLET_NODE_MEMBER_DATA", &data),
+            ("WINDLET_NODE_MEMBER_IMAGE_BOUND", "1G"),
+        ],
     )
     .await;
     node.keep_runtimes().await;
@@ -242,7 +249,12 @@ async fn a_runtime_on_a_registry_the_machine_does_not_allow_is_not_pulled() {
     fake.name_runtimes(&[(RUNTIME, elsewhere)]);
     fake.grant_runtime(RUNTIME, "ghcr.io", PULL_TOKEN);
     let engine = Arc::new(engine());
-    let node = node_over(&fake, engine.clone(), &[("WINDLET_NODE_MEMBER_REGISTRIES", "docker.io")]).await;
+    let node = node_over(
+        &fake,
+        engine.clone(),
+        &[("WINDLET_NODE_MEMBER_REGISTRIES", "docker.io")],
+    )
+    .await;
     node.keep_runtimes().await;
     assert!(
         engine.pulled().is_empty(),
@@ -369,8 +381,9 @@ async fn a_left_image_the_platform_then_names_a_runtime_is_recorded_and_removed_
     let fake = FakePlatform::start().await;
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry(),
+    );
     let data = data_dir();
     std::fs::create_dir_all(&data).unwrap();
     std::fs::set_permissions(&data, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
@@ -519,8 +532,9 @@ async fn a_left_image_named_a_runtime_stays_on_record_while_a_runtime_before_it_
     fake.name_runtimes(&[(RUNTIME, IMAGE), ("second", SECOND)]);
     fake.grant_runtime(RUNTIME, "registry.door.example", PULL_TOKEN);
     fake.grant_runtime("second", "registry.door.example", PULL_TOKEN);
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(SECOND.into())]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(SECOND.into())]).with_open_registry(),
+    );
     engine.set_disk_room(100 << 30);
     let gate = engine.hold_pulls();
     let data = data_dir();

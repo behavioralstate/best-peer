@@ -7,12 +7,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windlet_node_member::node::NODE_RESTARTED;
-use windlet_node_member::Node;
-use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime, Spec};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
+use windlet_node_member::node::NODE_RESTARTED;
+use windlet_node_member::Node;
+use windlet_node_runtime::{Confinement, ContainerId, ImageRef, Runtime, Spec};
 
 const IMAGE: &str = "ghcr.io/example/train:1";
 const THEIRS: &str = "ghcr.io/example/theirs:1";
@@ -582,8 +582,9 @@ async fn a_crash_between_an_orders_record_and_left_json_removes_the_image_and_fo
 async fn an_image_a_record_from_before_digests_names_by_tag_alone_is_left_on_the_engine_and_said_so() {
     let (captured, _guard) = capture();
     let data = data_dir();
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry(),
+    );
     record_pulled(&data, "order-old", Some("fake-gone"), None);
     let up = up(&data, engine.clone()).await;
     assert!(eventually(|| up.told("order-old", "JobFailed")).await);
@@ -599,8 +600,9 @@ async fn an_image_a_record_from_before_digests_names_by_tag_alone_is_left_on_the
 #[tokio::test]
 async fn an_image_a_record_does_not_say_the_node_pulled_is_never_removed() {
     let data = data_dir();
-    let engine =
-        Arc::new(windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry());
+    let engine = Arc::new(
+        windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![ImageRef(IMAGE.into())]).with_open_registry(),
+    );
     record(&data, "order-old", Some("fake-gone"));
     let up = up(&data, engine.clone()).await;
     assert!(eventually(|| up.told("order-old", "JobFailed")).await);
@@ -1142,7 +1144,10 @@ async fn beside_an_unstopped_order(host_memory: Option<u64>) -> (Up, Arc<Wrapped
     let node = Node::new(
         settings(
             &fake.url,
-            &[("WINDLET_NODE_MEMBER_DATA", &data), ("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G")],
+            &[
+                ("WINDLET_NODE_MEMBER_DATA", &data),
+                ("WINDLET_NODE_MEMBER_JOB_MEMORY", "1G"),
+            ],
         ),
         Arc::new(card().with_device(windlet_node_gpu::Fake::cuda_card(
             "GPU-test-1",

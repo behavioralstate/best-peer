@@ -1155,8 +1155,9 @@ pub struct Wrapped {
     own_events: bool,
     slow_processes: bool,
     own_follow: bool,
-    pub follower:
-        Mutex<Option<tokio::sync::mpsc::Sender<Result<windlet_node_runtime::Written, windlet_node_runtime::RuntimeError>>>>,
+    pub follower: Mutex<
+        Option<tokio::sync::mpsc::Sender<Result<windlet_node_runtime::Written, windlet_node_runtime::RuntimeError>>>,
+    >,
     pub refused_stop: Mutex<Option<String>>,
     pub slow_stop: Mutex<Option<String>>,
     pub stopped: Mutex<Vec<String>>,
@@ -1307,7 +1308,10 @@ impl windlet_node_runtime::Runtime for Wrapped {
         self.inner.holds(image).await
     }
 
-    async fn remove_image(&self, image: &windlet_node_runtime::ImageRef) -> Result<(), windlet_node_runtime::RuntimeError> {
+    async fn remove_image(
+        &self,
+        image: &windlet_node_runtime::ImageRef,
+    ) -> Result<(), windlet_node_runtime::RuntimeError> {
         if *self.stuck_removals.lock().unwrap() {
             std::future::pending::<()>().await;
         }

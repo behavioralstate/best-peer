@@ -239,7 +239,10 @@ pub fn report(settings: &Settings, refused: &[Refusal], waiting: bool) -> Value 
     put("WINDLET_NODE_MEMBER_IMAGE_BOUND", settings.image_bound_bytes);
     put("WINDLET_NODE_MEMBER_PULL_BOUND", settings.pull_bound.as_secs());
     put("WINDLET_NODE_MEMBER_PULL_LONGEST", settings.pull_longest.as_secs());
-    put("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", settings.images_kept_for.as_secs());
+    put(
+        "WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR",
+        settings.images_kept_for.as_secs(),
+    );
     put("WINDLET_NODE_MEMBER_JOB_MEMORY", settings.job_memory_bytes);
     put("WINDLET_NODE_MEMBER_CPUS", u64::from(settings.cpus));
     put("WINDLET_NODE_MEMBER_JOB_PIDS", settings.job_pids);
@@ -252,7 +255,10 @@ pub fn report(settings: &Settings, refused: &[Refusal], waiting: bool) -> Value 
         put("WINDLET_NODE_MEMBER_BUSY_AFTER", busy.busy_after.as_secs());
         put("WINDLET_NODE_MEMBER_FREE_AFTER", busy.free_after.as_secs());
     }
-    put("WINDLET_NODE_MEMBER_READINGS_SECONDS", settings.readings_every.as_secs());
+    put(
+        "WINDLET_NODE_MEMBER_READINGS_SECONDS",
+        settings.readings_every.as_secs(),
+    );
     put("WINDLET_NODE_MEMBER_UPDATE_CHECK", flag(settings.update_check));
     let refused: Vec<Value> = refused
         .iter()
@@ -274,7 +280,10 @@ mod tests {
                 " WINDLET_NODE_MEMBER_CPUS, WINDLET_NODE_MEMBER_BUSY ,WINDLET_NODE_MEMBER_CPUS"
             ))
             .unwrap(),
-            vec!["WINDLET_NODE_MEMBER_CPUS".to_string(), "WINDLET_NODE_MEMBER_BUSY".to_string()]
+            vec![
+                "WINDLET_NODE_MEMBER_CPUS".to_string(),
+                "WINDLET_NODE_MEMBER_BUSY".to_string()
+            ]
         );
         for outside in [
             "WINDLET_NODE_MEMBER_REGISTRIES",

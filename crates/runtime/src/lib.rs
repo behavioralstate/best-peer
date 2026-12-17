@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use windlet_node_gpu::DeviceId;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
+use windlet_node_gpu::DeviceId;
 
 /// An image reference as the engine understands it (`ollama/ollama:0.6`, `vllm/vllm-openai:v0.8`), or one pinned by
 /// digest (`nvidia/cuda@sha256:...`), which names one image whatever the registry's tags say later.

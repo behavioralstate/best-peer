@@ -5,10 +5,10 @@ mod support;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
+use support::{data_dir, FakePlatform, ACCOUNT, NODE, ONBOARDING, TOKEN};
 use windlet_node_member::onboarding::{claim, key_file, key_sha256, Unclaimed};
 use windlet_node_member::platform::Platform;
 use windlet_node_member::Settings;
-use support::{data_dir, FakePlatform, ACCOUNT, NODE, ONBOARDING, TOKEN};
 
 fn onboarded(url: &str, data: &str) -> Result<Settings, String> {
     let vars = [

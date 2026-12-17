@@ -1,6 +1,6 @@
+use serde_json::{json, Value};
 use windlet_node_gpu::Host;
 use windlet_node_runtime::Isolation;
-use serde_json::{json, Value};
 
 pub fn devices(host: &Host, isolation: Isolation) -> Vec<Value> {
     host.devices

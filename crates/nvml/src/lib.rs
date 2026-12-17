@@ -11,13 +11,13 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use windlet_node_gpu::{
-    Availability, Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Process, Slicing, Usage, Vendor,
-};
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
 use nvml_wrapper::enums::device::UsedGpuMemory;
 use nvml_wrapper::error::NvmlError;
 use nvml_wrapper::{cuda_driver_version_major, cuda_driver_version_minor, Nvml};
+use windlet_node_gpu::{
+    Availability, Compute, Device, DeviceId, Gpu, GpuError, Host, Memory, Process, Slicing, Usage, Vendor,
+};
 
 pub struct NvmlGpu {
     nvml: Nvml,

@@ -493,8 +493,12 @@ mod tests {
     use super::*;
 
     fn families() -> Vec<Family> {
-        let mut free =
-            Family::new("windlet_node_device_memory_free_bytes", Kind::Gauge, "Free device memory.").unit("bytes");
+        let mut free = Family::new(
+            "windlet_node_device_memory_free_bytes",
+            Kind::Gauge,
+            "Free device memory.",
+        )
+        .unit("bytes");
         free.sample(&[("device", "GPU-1"), ("vendor", "nvidia")], 1024.0);
         let mut c = Family::new("windlet_node_events", Kind::Counter, "Events told,\nby type.");
         c.sample(&[("event", "Say \"hi\" \\ there")], 3.0);
@@ -636,7 +640,9 @@ mod tests {
     #[test]
     fn a_quote_in_help_is_escaped_for_openmetrics_and_left_for_the_prometheus_text() {
         let f = Family::new("windlet_node_q", Kind::Gauge, "Say \"why\".");
-        assert!(render(std::slice::from_ref(&f), Format::OpenMetrics).contains("# HELP windlet_node_q Say \\\"why\\\".\n"));
+        assert!(
+            render(std::slice::from_ref(&f), Format::OpenMetrics).contains("# HELP windlet_node_q Say \\\"why\\\".\n")
+        );
         assert!(render(&[f], Format::Prometheus).contains("# HELP windlet_node_q Say \"why\".\n"));
     }
 }
