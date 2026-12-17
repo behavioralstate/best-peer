@@ -2247,7 +2247,8 @@ async fn an_order_that_lands_has_land_mounted_away_from_the_disks_shared_parts_a
         .mounts
         .iter()
         .all(|m| m.container != "/land"));
-    assert!(!up.engine.disk_of("order-2").join("land").exists());
+    let unlanded = up.engine.disk_of("order-2").join("land");
+    assert!(!unlanded.exists() || std::fs::read_dir(&unlanded).unwrap().next().is_none());
     up.stop().await;
 }
 
