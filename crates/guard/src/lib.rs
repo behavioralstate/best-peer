@@ -209,15 +209,18 @@ fn only(map: &Map<String, Value>, allowed: &[&str], what: &str) -> Result<(), St
 }
 
 /// The body as the guard judges and passes it on: every key set to null left out, which the engine reads as not set,
-/// and refused when two keys of one object differ only in case, since the engine matches a key whatever its case and
-/// would take the one the guard did not judge.
+/// and refused when two keys of one object differ only in case, or a key is not plain ASCII, since the engine matches a
+/// key by case folding, `ſ` as `s` among others, and would take the one the guard did not judge.
 pub fn canonical(value: &mut Value) -> Result<(), String> {
     match value {
         Value::Object(map) => {
             map.retain(|_, v| !v.is_null());
             let mut seen = std::collections::HashSet::new();
             for key in map.keys() {
-                if !seen.insert(key.to_lowercase()) {
+                if !key.is_ascii() {
+                    return Err(format!("it sets {key:?}, a key that is not plain ASCII"));
+                }
+                if !seen.insert(key.to_ascii_lowercase()) {
                     return Err(format!("it sets {key} twice, in two cases"));
                 }
             }
@@ -312,6 +315,11 @@ pub fn judge_create(
     }
     if let Some(bindings) = host.get("PortBindings").and_then(Value::as_object) {
         for binding in bindings.values().filter_map(Value::as_array).flatten() {
+            only(
+                object(binding, "a port binding")?,
+                &["HostIp", "HostPort"],
+                "a port binding",
+            )?;
             let ip = binding.get("HostIp").and_then(Value::as_str).unwrap_or("");
             if !rules.publish_on.iter().any(|on| on == ip) {
                 return Err(format!("it publishes a port on {ip:?}, where a member publishes none"));
@@ -406,6 +414,7 @@ pub fn judge_create(
         }
     }
     if let Some(log) = host.get("LogConfig").filter(|v| !v.is_null()) {
+        only(object(log, "its log")?, &["Type", "Config"], "its log")?;
         if log.get("Type").and_then(Value::as_str) != Some("json-file") {
             return Err("its log is not the engine's json-file".into());
         }
@@ -878,6 +887,20 @@ mod tests {
                 "{method} {path} {query:?} was let through"
             );
         }
+    }
+
+    #[test]
+    fn a_key_the_engine_folds_onto_a_judged_one_is_refused() {
+        let mut long_s = json!({"HostConfig": {"PortBindings": {"8889/tcp": [{"HostIp": "127.77.0.1", "HostPort": "", "Ho\u{17f}tIp": "0.0.0.0"}]}}});
+        assert!(canonical(&mut long_s).unwrap_err().contains("not plain ASCII"));
+        let mut kelvin = json!({"\u{212a}ind": 1});
+        assert!(canonical(&mut kelvin).is_err());
+        let extra = json!({"HostIp": "127.77.0.1", "HostPort": "", "Extra": "x"});
+        assert!(
+            only(extra.as_object().unwrap(), &["HostIp", "HostPort"], "a port binding")
+                .unwrap_err()
+                .contains("Extra")
+        );
     }
 
     #[test]
