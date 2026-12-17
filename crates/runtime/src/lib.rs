@@ -1490,7 +1490,13 @@ impl Runtime for Fake {
         if let Some(why) = self.broken_disk.lock().unwrap().take() {
             return Err(RuntimeError::NoDisk(why));
         }
-        for (sub, mode) in [("peer", 0o700), ("in", 0o755), ("out", 0o777), ("work", 0o777)] {
+        for (sub, mode) in [
+            ("peer", 0o700),
+            ("in", 0o755),
+            ("out", 0o777),
+            ("work", 0o777),
+            ("land", 0o777),
+        ] {
             std::fs::create_dir(dir.join(sub)).map_err(|e| RuntimeError::NoDisk(e.to_string()))?;
             #[cfg(unix)]
             {

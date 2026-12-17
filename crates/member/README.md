@@ -121,7 +121,10 @@ there (a door's startup script writes it first, then runs the installer) and mak
 set to where it read the release when it is not; an env whose `BEST_PEER_MEMBER_DATA` is not `/var/lib/best-peer-member`
 is warned of, since the upgrades answer the node there alone. It also sets up the root side of [upgrades on their
 own](#upgrades-on-their-own): the `upgrade` directory, `/usr/local/lib/best-peer-member/upgrade` and
-`best-peer-member-upgrade.path`. And it sets Docker's `max-concurrent-downloads` to 8 in `/etc/docker/daemon.json`,
+`best-peer-member-upgrade.path`. It puts the node's user in no docker group and installs the Docker guard it reaches
+the engine through ([The Docker guard](#the-docker-guard)). It installs the node's firewall too ([The node's firewall](#the-nodes-firewall)), which
+needs `nft` (nftables), unless run with `--no-firewall`. It starts the node at boot when it first installs it, and on a later run leaves it as
+the owner set it. Run with `--tune-docker`, it also sets Docker's `max-concurrent-downloads` to 8 in `/etc/docker/daemon.json`,
 keeping the file as it was as `daemon.json.before-best-peer`, and reloads Docker, leaving Docker's settings alone when
 they already say it, when `dockerd` is not on root's `PATH`, or when `dockerd --validate` refuses the change. Run
 again, it upgrades the host to the latest release and restarts the node, so the orders it was running end as stopped:
@@ -153,6 +156,47 @@ node as root, never the node: a node with no `upgrade` directory stays on its bu
 upgrades its nodes automatically and how to upgrade it by hand. A machine whose env says
 `BEST_PEER_MEMBER_UPGRADES=manual` stays on its build whatever its door says, and logs the same once for each build the
 door wants: the door cannot change that setting.
+
+### The Docker guard
+
+A user in the docker group can do anything root can, so the node's user is in none. It reaches the engine through
+`best-peer-docker-guard`, which systemd starts on `/run/best-peer-docker.sock` (a socket the node's group alone opens)
+as a user of its own, `best-peer-guard`, the one in the docker group; the node's unit sets `DOCKER_HOST` to it. The
+guard answers the node's user alone and passes on to the engine only the calls a member makes:
+
+- the engine's own answers about itself, its events, and its containers listed by the member's label;
+- a container made only as the member makes one: its label on it; no privilege, added capability or host namespace;
+  devices only an NVIDIA card's request or an AMD card's nodes; binds only from the disk helper's disks and of the
+  node's own binary, through no link and no directory the node's user can change; ports only on `127.77.0.1`; and a
+  network that is none, the engine's default, or one the member made;
+- calls on a container or network only when it carries the member's label, so the owner's own are never stopped,
+  read, removed or joined;
+- pulls (never an import), removing an image only when nothing uses it, a prune only by the label no image has, and a
+  reference given back only to the image the engine held under it before the member pulled it;
+- the two networks a member makes, a closed one and its doors' one.
+
+Anything else (exec, build, commit, copying files in or out, volumes, plugins, swarm) is refused with 403, saying why,
+and logged in the guard's journal. A fault of the node's, or a node someone else drives, so gets no further than the
+boxes it makes for its own jobs. Its binds need the disk helper: an order's disk made anywhere else is refused.
+
+### The node's firewall
+
+Docker boxes a job, and the firewall holds what is around the box, so a fault of the node's or of a job's door does not
+reach the owner's network. `install-member.sh` installs it as `best-peer-member-firewall`, an nftables table
+`inet best_peer_member` loaded before the node starts (the node does not start without it, and a restart of the node
+loads it again, reading the door's address from the env):
+
+- **The node's user** (`best-peer`) reaches no private, loopback, link-local, CGNAT or multicast address but DNS, the
+  address its jobs' ports are published on (`127.77.0.1`) and its own door's, so a door at a private address, on the
+  LAN or this machine, is still reached.
+- **A job's port** is published on `127.77.0.1`, which only the node's user and root reach: no other process of the
+  host reaches a job past the platform.
+- **A job's door** (its proxy and relay) runs on the node's own Docker network, `best-peer-doors`, whose bridge is
+  `bp-doors` and whose containers do not reach each other. From it nothing reaches a private address but DNS, nothing
+  reaches the host, and nothing but its relay opens a connection into it. The job itself is on a network of its own
+  that reaches only its door.
+
+A host whose own firewall does this runs the installer with `--no-firewall`, which removes the node's.
 
 ## Run as a service
 
@@ -238,6 +282,29 @@ need their floors together, so a node with two 32 GB cards gives both at large w
 page on the site shows which offer each card sells as and, when a larger size is not offered, the floor that stops it and
 by how much.
 
+### On a personal machine
+
+A machine its owner also uses, at home or at work, holds the owner's own files, network and logins: what a job may reach
+is the owner's to choose, not the door's. Beside what [Install and upgrade](#install-and-upgrade) sets up:
+
+- **Write the limits in the env.** `BEST_PEER_MEMBER_JOB_MEMORY`, `BEST_PEER_MEMBER_CPUS`, `BEST_PEER_MEMBER_JOB_PIDS`
+  and `BEST_PEER_MEMBER_JOB_FILES` written in `/etc/best-peer-member/env` are ceilings the door may lower and never
+  raise; `BEST_PEER_MEMBER_JOB_NETWORK=off` there stays off ([Settings](#settings)).
+- **Pin what the door should not touch at all**, such as
+  `BEST_PEER_MEMBER_PINNED=BEST_PEER_MEMBER_JOB_NETWORK,BEST_PEER_MEMBER_BUSY,BEST_PEER_MEMBER_DISK_FLOOR`, with
+  `BEST_PEER_MEMBER_BUSY=on`, so the node stops taking orders while the owner uses the card.
+- **Name the registries.** `BEST_PEER_MEMBER_REGISTRIES` set to the team's own registry (the door's is always allowed)
+  keeps public images off the card: a job's image is code that runs beside the owner's.
+- **Keep the driver and the container toolkit current.** A job is boxed (no capabilities, a read-only root, no network
+  unless its order asks, an unprivileged user), so what is left is the kernel, the NVIDIA driver and
+  nvidia-container-toolkit, whose escapes are fixed in their updates: install them as they come.
+- **Stay on a build by hand** with `BEST_PEER_MEMBER_UPGRADES=manual`, when the owner reads each release before it runs
+  ([Upgrades on their own](#upgrades-on-their-own)).
+- **Keep the firewall** ([The node's firewall](#the-nodes-firewall)): it is what keeps a job's door and the node off
+  the owner's LAN and loopback services.
+- **Give the node a store key of its own.** A team's own store (`BEST_PEER_MEMBER_STORE`) is read and written with the
+  machine's key, for whatever an order names: give it a bucket or a prefix of its own, and a key that reaches it alone.
+
 ## Settings
 
 Read from the environment at start and never printed. Eighteen of them the node's account can set from the platform, per node, over what the environment says.
@@ -255,6 +322,7 @@ since Docker's disk is known only once the engine answers.
 
 - Each readings' answer carries `settings`, the name to the text an env file would hold, for what the account set. A name it leaves out is the machine's own, from this environment or the default, so a value merely present in the env file holds only until the account sets another. An empty `settings` means nothing is set any more. An answer with no `settings`, from an older platform or one the node cannot read, changes nothing at all.
 - `BEST_PEER_MEMBER_PINNED` names the settings the platform may not change: the node ignores the answer's value for them and says so in its readings.
+- What the machine's owner writes in the env holds against the platform: a `BEST_PEER_MEMBER_JOB_MEMORY`, `BEST_PEER_MEMBER_CPUS`, `BEST_PEER_MEMBER_JOB_PIDS` or `BEST_PEER_MEMBER_JOB_FILES` the env sets, the platform may lower and never raise; a `BEST_PEER_MEMBER_JOB_NETWORK=off` there it never turns on; and it never lowers `BEST_PEER_MEMBER_DISK_FLOOR` below the env's value, or below the default when the env sets none. A value past them is refused, as below.
 - Each value that differs from what the node runs on is checked as the environment is, one at a time on top of those accepted so far. When the engine says how much is free on the disk where it keeps its images, counting the images waiting for a next order that the node can let go of, a `BEST_PEER_MEMBER_DISK_FLOOR` past that is refused too, and a `BEST_PEER_MEMBER_IMAGE_BOUND` past what it can give above the floor being applied (`0`, no bound, always passes); the floor is checked first. When the engine does not say, the value is accepted. Going back to the machine's own value is not held to the disk.
 - A refused value is not applied: the node keeps running as it was, with the value it had, says why in every reading and logs it once for each value.
 - What passes, once it has differed from `BEST_PEER_MEMBER_DATA/settings.json` for 3 readings in a row, so several commands in a row cost one restart, and once the node runs no order and has nothing left to send, is written to that file (name to text, mode 0600, written whole) and the node exits with code 4. While it waits, the node neither drains nor holds an order, and its readings say `Waiting`. An order placed in the moment after it decided fails unstarted, saying so, and never runs. The service then starts it again, and it comes up on the new values over its environment.

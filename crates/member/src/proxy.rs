@@ -15,6 +15,12 @@ pub const ALIAS: &str = "side";
 pub const PORT: u16 = 8888;
 pub const SITES_VARIABLE: &str = "BEST_PEER_MEMBER_SITES";
 pub const RELAY_PORT: u16 = 8889;
+/// The host address a job's port is published on: a loopback address of the node's alone, which a host's firewall can
+/// keep for the node's user, so no other process of the host reaches a job's port past the platform.
+pub const RELAY_HOST: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 1);
+/// The network a job's door goes out on, and the host's name of its bridge, which a host's firewall names.
+pub const DOORS_NETWORK: &str = "best-peer-doors";
+pub const DOORS_BRIDGE: &str = "bp-doors";
 pub const JOB_PORT_VARIABLE: &str = "BEST_PEER_MEMBER_JOB_PORT";
 pub const LOWEST_JOB_PORT: u16 = 1024;
 

@@ -85,6 +85,9 @@ pub struct DockerRuntime {
     followers: Arc<Followers>,
     /// The pulls under way on this engine, and whether one given up left bytes for the engine to let go of.
     pulls: Pulls,
+    /// The network a door's container goes out on, with the host's name of its bridge, in place of the engine's
+    /// default one ([`DockerRuntime::with_doors_network`]).
+    doors: Option<(String, String)>,
 }
 
 impl DockerRuntime {
@@ -109,6 +112,7 @@ impl DockerRuntime {
             engine_here: engine_is_here(bind_ip),
             followers: Arc::new(Followers::default()),
             pulls: Pulls::default(),
+            doors: None,
         };
         sweep(&me.docker, &me.exited).await;
         me.follow_events();
@@ -620,6 +624,50 @@ impl DockerRuntime {
     /// its `--most-bytes` and `--most-disks`, are told by [`Runtime::most_disk_bytes`] and [`Runtime::most_disks`]. A
     /// helper that does not answer then leaves this peer making no disk, as one that cannot mount, and says so at
     /// start.
+    /// Leaves what pulls given up hold on the engine until [`Runtime::let_go_of_pulls_given_up`] is asked, rather than
+    /// letting go as each ends: the prune that lets go fails any pull under way on the engine, one the host's owner
+    /// runs too, so a runtime on a machine its owner also uses asks only when it needs the room.
+    pub fn letting_go_only_when_asked(mut self) -> Self {
+        self.pulls.only_when_asked = true;
+        self
+    }
+
+    /// Puts each door's container on `network`, a bridge of its own named `bridge` on the host, made by this runtime
+    /// when it is not there: its containers do not reach each other, and none on the engine's default bridge reaches
+    /// them, so a host's firewall can name what goes in and out of the doors by that bridge.
+    pub fn with_doors_network(mut self, network: &str, bridge: &str) -> Self {
+        self.doors = Some((network.to_string(), bridge.to_string()));
+        self
+    }
+
+    /// The doors' network, made when it is not there, and refused when a network of that name is not one this runtime
+    /// made with that bridge.
+    async fn doors_network(&self) -> Result<Option<String>, RuntimeError> {
+        let Some((name, bridge)) = &self.doors else {
+            return Ok(None);
+        };
+        match self.docker.inspect_network(name, None).await {
+            Ok(network) if is_doors(&network, bridge) => return Ok(Some(name.clone())),
+            Ok(_) => {
+                return Err(RuntimeError::Engine(format!(
+                    "a network named {name} is on the engine that this peer did not make for its doors: remove it"
+                )))
+            }
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {}
+            Err(e) => {
+                return Err(RuntimeError::Engine(format!(
+                    "the doors' network could not be read: {e}"
+                )))
+            }
+        }
+        match self.docker.create_network(doors_network(name, bridge)).await {
+            Ok(_) | Err(bollard::errors::Error::DockerResponseServerError { status_code: 409, .. }) => {
+                Ok(Some(name.clone()))
+            }
+            Err(e) => Err(RuntimeError::Engine(format!("the doors' network was not made: {e}"))),
+        }
+    }
+
     pub fn with_disk_helper(mut self, socket: std::path::PathBuf) -> Self {
         match ask_helper(&socket, &best_peer_disk::Request::List {}, HELPER_LISTS_WITHIN) {
             Ok(best_peer_disk::Answer::Listed {
@@ -801,11 +849,14 @@ const NO_IMAGE_HAS_THIS: &str = "best-peer.no-image-has-this";
 /// frees it sooner. Only an image prune ends those leases and collects what they held, and it ends the lease of a pull
 /// under way too, which then fails. So the engine is asked once a pull given up has left something and none is under way:
 /// each pull reads this lock for as long as it runs, the asking writes it, and a pull begun meanwhile waits for the answer.
-/// A pull another client runs on the same engine at that moment is not known here and can fail.
+/// A pull another client runs on the same engine at that moment is not known here and can fail, so a runtime made
+/// [`letting go only when asked`](DockerRuntime::letting_go_only_when_asked) leaves it all to
+/// [`Runtime::let_go_of_pulls_given_up`], asked when the room is needed.
 #[derive(Clone, Default)]
 struct Pulls {
     under_way: Arc<tokio::sync::RwLock<()>>,
     left: Arc<AtomicBool>,
+    only_when_asked: bool,
 }
 
 impl Pulls {
@@ -874,6 +925,9 @@ impl PullUnderWay {
         if !whole && self.bytes.load(Ordering::SeqCst) {
             self.pulls.left.store(true, Ordering::SeqCst);
         }
+        if self.pulls.only_when_asked {
+            return;
+        }
         self.pulls.let_go(&self.docker).await;
     }
 }
@@ -886,7 +940,7 @@ impl Drop for PullUnderWay {
         if self.bytes.load(Ordering::SeqCst) {
             self.pulls.left.store(true, Ordering::SeqCst);
         }
-        if !self.pulls.left.load(Ordering::SeqCst) {
+        if self.pulls.only_when_asked || !self.pulls.left.load(Ordering::SeqCst) {
             return;
         }
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
@@ -1314,7 +1368,12 @@ impl Runtime for DockerRuntime {
             true => unmounted(self.volumes_of(&spec.image).await?, &spec.mounts),
             false => Vec::new(),
         };
-        let body = create_body(&spec, &self.bind_ip, &volumes, &offered)?;
+        let mut body = create_body(&spec, &self.bind_ip, &volumes, &offered)?;
+        if matches!(spec.confinement.network, Network::Door { .. }) {
+            if let (Some(network), Some(host)) = (self.doors_network().await?, body.host_config.as_mut()) {
+                host.network_mode = Some(network);
+            }
+        }
         let created = self.docker.create_container(None, body).await.map_err(|e| match e {
             bollard::errors::Error::DockerResponseServerError { status_code: 404, .. } => {
                 RuntimeError::ImageNotFound(spec.image.0.clone())
@@ -1600,6 +1659,34 @@ fn closed_network(name: &str) -> NetworkCreateRequest {
         labels: Some(HashMap::from([(LABEL.to_string(), "1".to_string())])),
         ..Default::default()
     }
+}
+
+const BRIDGE_NAME: &str = "com.docker.network.bridge.name";
+const BRIDGE_ICC: &str = "com.docker.network.bridge.enable_icc";
+
+/// What the engine is asked for to make the doors' network: a bridge the host names, whose containers do not reach each
+/// other.
+fn doors_network(name: &str, bridge: &str) -> NetworkCreateRequest {
+    NetworkCreateRequest {
+        name: name.to_string(),
+        driver: Some("bridge".into()),
+        options: Some(HashMap::from([
+            (BRIDGE_NAME.to_string(), bridge.to_string()),
+            (BRIDGE_ICC.to_string(), "false".to_string()),
+        ])),
+        labels: Some(HashMap::from([(LABEL.to_string(), "1".to_string())])),
+        ..Default::default()
+    }
+}
+
+fn is_doors(network: &NetworkInspect, bridge: &str) -> bool {
+    let of = |map: &Option<HashMap<String, String>>, name: &str, value: &str| {
+        map.as_ref().and_then(|m| m.get(name)).is_some_and(|v| v == value)
+    };
+    network.internal != Some(true)
+        && of(&network.options, BRIDGE_NAME, bridge)
+        && of(&network.options, BRIDGE_ICC, "false")
+        && of(&network.labels, LABEL, "1")
 }
 
 /// Whether the engine's answer about a network is one [`closed_network`] asked for, so a name such as `host`, `bridge`
@@ -2337,6 +2424,7 @@ mod tests {
             engine_here: true,
             followers: Arc::new(Followers::default()),
             pulls: Pulls::default(),
+            doors: None,
         }
     }
 
@@ -2489,6 +2577,48 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn the_doors_network_is_a_bridge_the_host_names_whose_containers_do_not_reach_each_other() {
+        let asked = doors_network("best-peer-doors", "bp-doors");
+        let made = NetworkInspect {
+            options: asked.options.clone(),
+            labels: asked.labels.clone(),
+            internal: Some(false),
+            ..Default::default()
+        };
+        assert!(is_doors(&made, "bp-doors"));
+        assert!(!is_doors(&made, "docker0"), "another bridge's name is another network");
+        let mut talking = made.clone();
+        talking
+            .options
+            .as_mut()
+            .unwrap()
+            .insert(BRIDGE_ICC.into(), "true".into());
+        assert!(!is_doors(&talking, "bp-doors"));
+        let mut theirs = made;
+        theirs.labels = None;
+        assert!(
+            !is_doors(&theirs, "bp-doors"),
+            "a network of the owner's of that name is not taken"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_runtime_letting_go_only_when_asked_prunes_nothing_as_pulls_given_up_end() {
+        let (docker, asked) = engine_that_prunes();
+        let runtime = unconnected_over(docker.clone()).letting_go_only_when_asked();
+        let given_up = runtime.pulls.begin(&docker).await;
+        given_up.bytes.store(true, Ordering::SeqCst);
+        given_up.ended(false).await;
+        let dropped = runtime.pulls.begin(&docker).await;
+        dropped.bytes.store(true, Ordering::SeqCst);
+        drop(dropped);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(prunes(&asked), 0, "a pull of the owner's at that moment is left alone");
+        runtime.let_go_of_pulls_given_up().await;
+        assert_eq!(prunes(&asked), 1, "the engine lets go once the room is asked for");
     }
 
     #[tokio::test]
@@ -2804,8 +2934,15 @@ mod tests {
         lay_out(&root).unwrap();
         let mode = |p: &str| std::fs::metadata(root.join(p)).unwrap().permissions().mode() & 0o777;
         assert_eq!(
-            (mode(""), mode("peer"), mode("in"), mode("out"), mode("work")),
-            (0o700, 0o700, 0o755, 0o777, 0o777),
+            (
+                mode(""),
+                mode("peer"),
+                mode("in"),
+                mode("out"),
+                mode("work"),
+                mode("land")
+            ),
+            (0o700, 0o700, 0o755, 0o777, 0o777, 0o777),
             "the peer owns the root, so it alone and root reach in/, out/ and work/"
         );
         std::fs::remove_dir_all(&root).unwrap();
@@ -3633,6 +3770,82 @@ mod tests {
             "a mount covers the volume as it did, and the engine refuses both at one path"
         );
         assert_eq!(unmounted(vec!["/data".to_string()], &[]), vec!["/data".to_string()]);
+    }
+
+    #[test]
+    fn every_container_and_network_the_adapter_asks_for_is_one_the_guard_lets_through() {
+        let rules = best_peer_docker_guard::Rules {
+            bind_under: vec!["/var/lib/best-peer-disk".into()],
+            bind_files: vec!["/usr/local/bin/best-peer".into()],
+            publish_on: vec!["127.77.0.1".into()],
+            caller_uid: 999,
+        };
+        let bound = |host: &str, container: &str, read_only: bool| best_peer_runtime::Mount {
+            host: host.into(),
+            container: container.into(),
+            read_only,
+        };
+        let mut job = with_devices(&["GPU-00000000-0000-0000-0000-000000000001"], &[("A", "1")]);
+        job.name = Some("o-1".into());
+        job.mounts = vec![
+            bound("/var/lib/best-peer-disk/o-1/in", "/input", true),
+            bound("/var/lib/best-peer-disk/o-1/out", "/output", false),
+            bound("/var/lib/best-peer-disk/o-1/land", "/land", false),
+        ];
+        job.confinement = Confinement {
+            network: Network::Closed("best-peer-o-1".into()),
+            user: Some(best_peer_runtime::User { uid: 65534, gid: 65534 }),
+            drop_capabilities: true,
+            no_new_privileges: true,
+            read_only_root: true,
+            memory_bytes: Some(1 << 30),
+            cpus: Some(2),
+            pids: Some(256),
+            open_files: Some(1024),
+        };
+        let mut door = with_devices(&[], &[]);
+        door.ports = vec![8889];
+        door.mounts = vec![bound("/usr/local/bin/best-peer", "/best-peer-member-proxy", true)];
+        door.confinement = Confinement {
+            network: Network::Door {
+                network: "best-peer-o-1".into(),
+                alias: "side".into(),
+            },
+            drop_capabilities: true,
+            no_new_privileges: true,
+            ..Confinement::default()
+        };
+        let offered = vec!["name=seccomp,profile=builtin".to_string(), "name=apparmor".to_string()];
+        for (spec, network) in [(&job, None), (&door, Some("best-peer-doors"))] {
+            let mut body = create_body(spec, "127.77.0.1", &["/data".to_string()], &offered).unwrap();
+            if let (Some(network), Some(host)) = (network, body.host_config.as_mut()) {
+                host.network_mode = Some(network.into());
+            }
+            let body = serde_json::to_value(&body).unwrap();
+            assert_eq!(
+                best_peer_docker_guard::judge_create(&body, &rules, |_| Ok(()), |n| n.starts_with("best-peer-")),
+                Ok(()),
+                "{body}"
+            );
+        }
+        for network in [
+            closed_network("best-peer-o-1"),
+            doors_network("best-peer-doors", "bp-doors"),
+        ] {
+            let body = serde_json::to_value(&network).unwrap();
+            assert_eq!(best_peer_docker_guard::judge_network(&body), Ok(()), "{body}");
+        }
+        let connect = serde_json::to_value(NetworkConnectRequest {
+            container: "abc".into(),
+            endpoint_config: Some(EndpointSettings {
+                aliases: Some(vec!["side".into()]),
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+        assert_eq!(best_peer_docker_guard::judge_connect(&connect), Ok("abc".into()));
+        assert_eq!(best_peer_docker_guard::LABEL, LABEL);
+        assert_eq!(best_peer_docker_guard::NO_IMAGE_HAS_THIS, NO_IMAGE_HAS_THIS);
     }
 
     fn with_devices(devices: &[&str], env: &[(&str, &str)]) -> Spec {

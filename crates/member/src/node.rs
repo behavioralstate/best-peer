@@ -62,7 +62,7 @@ pub const REGISTRY_LOCAL: &str =
 pub const INPUTS_NOT_FETCHED: &str = "its inputs were not fetched";
 pub const INPUTS_NEED_DISK: &str = "its inputs need more disk than the node has free";
 pub const NO_DISK: &str = "the node could not make the order's disk";
-pub const DISK_DIRS: [&str; 3] = ["in", "out", "work"];
+pub const DISK_DIRS: [&str; 4] = ["in", "out", "work", "land"];
 pub const PROBE_DISK: &str = "best-peer-member-probe";
 const PROBE_BYTES: u64 = 16 << 20;
 pub const HELPER_TOO_OLD: &str = "the disk helper made a disk without what this node mounts: it is older than this node. Install the helper of this node's build in its place, as root, and restart the node; until then this node makes no disk and offers no room for one, so it is given no order that names one";
@@ -124,6 +124,7 @@ pub struct Tuning {
     pub room_unknown_again: Duration,
     pub settings_held: u32,
     pub settings_restart_after: Duration,
+    pub relay_host: std::net::Ipv4Addr,
 }
 
 impl Default for Tuning {
@@ -150,6 +151,7 @@ impl Default for Tuning {
             room_unknown_again: Duration::from_secs(10 * 60),
             settings_held: settable::HELD_READINGS,
             settings_restart_after: Duration::ZERO,
+            relay_host: crate::proxy::RELAY_HOST,
         }
     }
 }
@@ -453,6 +455,24 @@ pub struct Node {
     restarting: AtomicBool,
 }
 
+/// Whether the door is at a private address, on this machine or its LAN, where the urls it hands may be too.
+fn door_is_private(url: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let host = crate::settings::url_host(url);
+    let bare = host.trim_start_matches('[').split(']').next().unwrap_or(host);
+    let bare = if host.starts_with('[') {
+        bare
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return !crate::image::public(ip);
+    }
+    (bare, 443)
+        .to_socket_addrs()
+        .is_ok_and(|mut found| found.any(|a| !crate::image::public(a.ip())))
+}
+
 impl Node {
     pub async fn new(
         settings: Settings,
@@ -461,7 +481,12 @@ impl Node {
         tuning: Tuning,
     ) -> Result<Arc<Self>, String> {
         let platform = Platform::new(&settings, tuning.call_bound)?;
-        let storage = Storage::new(settings.cleartext, tuning.call_bound, tuning.transfer_stall)?;
+        let storage = Storage::new(
+            settings.cleartext,
+            door_is_private(&settings.url),
+            tuning.call_bound,
+            tuning.transfer_stall,
+        )?;
         let (data, name, account) = (settings.data.clone(), settings.node.clone(), settings.account.clone());
         let records = tokio::task::spawn_blocking(move || Records::open(&data, &name, &account))
             .await
@@ -751,8 +776,10 @@ impl Node {
             tracing::warn!(runtime = %name, image = %image, "the platform names a runtime by no digest: it is not kept");
             return;
         }
-        if crate::image::admitted(image, None).is_err() || !self.resolves_public(image).await {
-            tracing::warn!(runtime = %name, image = %image, "the platform names a runtime whose registry is not a public address, or could not be resolved: it is not pulled");
+        if crate::image::admitted(image, self.settings.registries.as_deref()).is_err()
+            || !self.resolves_public(image).await
+        {
+            tracing::warn!(runtime = %name, image = %image, "the platform names a runtime whose registry is not one BEST_PEER_MEMBER_REGISTRIES allows, not a public address, or could not be resolved: it is not pulled");
             return;
         }
         let reference = ImageRef(image.to_string());
@@ -2726,7 +2753,7 @@ impl Node {
             .ports
             .iter()
             .find(|p| p.container == crate::proxy::RELAY_PORT)
-            .map(|p| Some(SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, p.host))))
+            .map(|p| Some(SocketAddr::from((self.tuning.relay_host, p.host))))
             .ok_or_else(|| unavailable("the engine published no port for the door".into()))
     }
 

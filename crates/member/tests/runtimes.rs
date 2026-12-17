@@ -235,6 +235,22 @@ async fn a_runtime_whose_pull_fails_stays_recorded_and_is_pulled_at_the_next_sta
 }
 
 #[tokio::test]
+async fn a_runtime_on_a_registry_the_machine_does_not_allow_is_not_pulled() {
+    let fake = FakePlatform::start().await;
+    let elsewhere =
+        "ghcr.io/stacks/llama.cpp-server-cuda@sha256:ae676f2ecfdeb66db48b7c32f1f013c62cdbc3e380b1f6e8b425c981dd34ac99";
+    fake.name_runtimes(&[(RUNTIME, elsewhere)]);
+    fake.grant_runtime(RUNTIME, "ghcr.io", PULL_TOKEN);
+    let engine = Arc::new(engine());
+    let node = node_over(&fake, engine.clone(), &[("BEST_PEER_MEMBER_REGISTRIES", "docker.io")]).await;
+    node.keep_runtimes().await;
+    assert!(
+        engine.pulled().is_empty(),
+        "the platform names no runtime past the machine's registries"
+    );
+}
+
+#[tokio::test]
 async fn a_runtime_on_a_registry_that_is_not_a_public_address_is_not_pulled() {
     let fake = FakePlatform::start().await;
     let local = "localhost:5187/stacks/llama.cpp-server-cuda@sha256:ae676f2ecfdeb66db48b7c32f1f013c62cdbc3e380b1f6e8b425c981dd34ac99";

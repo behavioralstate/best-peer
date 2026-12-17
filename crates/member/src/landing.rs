@@ -25,14 +25,18 @@ pub struct Dirs {
 impl Dirs {
     pub fn of(disk: &Path) -> Self {
         Self {
-            land: disk.join("peer").join("land"),
+            land: disk.join("land"),
             taken: disk.join("peer").join("taken"),
         }
     }
 
     pub fn lay_out(&self) -> std::io::Result<()> {
         let scratch = self.land.join(SCRATCH);
-        for (dir, mode) in [(&self.land, 0o777), (&scratch, 0o777), (&self.taken, 0o700)] {
+        if !self.land.is_dir() {
+            std::fs::create_dir(&self.land)?;
+            std::fs::set_permissions(&self.land, std::fs::Permissions::from_mode(0o777))?;
+        }
+        for (dir, mode) in [(&scratch, 0o777), (&self.taken, 0o700)] {
             std::fs::create_dir(dir)?;
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode))?;
         }

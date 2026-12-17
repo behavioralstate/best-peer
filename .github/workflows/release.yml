@@ -120,7 +120,7 @@ jobs:
           key: ${{ matrix.target }}
       - run: cargo build --release --locked -p best-peer --target ${{ matrix.target }}
       - if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: cargo build --release --locked -p best-peer-disk --target ${{ matrix.target }}
+        run: cargo build --release --locked -p best-peer-disk -p best-peer-docker-guard --target ${{ matrix.target }}
       - name: The binary says the version the tag says
         shell: bash
         run: |
@@ -133,6 +133,8 @@ jobs:
             grep -q "$GITHUB_SHA" "$bin" || { echo "::error::the binary does not carry its build, $GITHUB_SHA"; exit 1; }
             said=$(target/${{ matrix.target }}/release/best-peer-disk --version)
             [[ "$said" == "best-peer-disk ${{ needs.check.outputs.version }}" ]] || { echo "::error::the disk helper says '$said'"; exit 1; }
+            said=$(target/${{ matrix.target }}/release/best-peer-docker-guard --version)
+            [[ "$said" == "best-peer-docker-guard ${{ needs.check.outputs.version }}" ]] || { echo "::error::the Docker guard says '$said'"; exit 1; }
           fi
       - name: Archive
         shell: bash
@@ -147,6 +149,7 @@ jobs:
             cp target/${{ matrix.target }}/release/best-peer "dist/$ALIAS/"
             if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu ]]; then
               cp target/${{ matrix.target }}/release/best-peer-disk packaging/best-peer-disk.socket packaging/best-peer-disk@.service crates/member/packaging/best-peer-member.service "dist/$ALIAS/"
+              cp target/${{ matrix.target }}/release/best-peer-docker-guard packaging/best-peer-docker-guard.socket packaging/best-peer-docker-guard.service "dist/$ALIAS/"
             fi
             tar -C dist -czf "dist/$NAME.tar.gz" "$ALIAS"
           fi

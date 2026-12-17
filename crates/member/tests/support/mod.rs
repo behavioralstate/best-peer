@@ -1116,6 +1116,7 @@ pub fn quick() -> best_peer_member::Tuning {
         room_unknown_again: Duration::from_secs(60),
         settings_held: best_peer_member::settable::HELD_READINGS,
         settings_restart_after: Duration::ZERO,
+        relay_host: std::net::Ipv4Addr::LOCALHOST,
     }
 }
 

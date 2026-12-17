@@ -49,7 +49,7 @@ impl std::fmt::Display for NotFetched {
         match self {
             NotFetched::Refused => f.write_str("the store refused an input's url"),
             NotFetched::NotAllowed => f.write_str(
-                "an input's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host",
+                "an input's url is not https to a public address, and the node reaches no other: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when its door is at one",
             ),
             NotFetched::Answered(status) => write!(f, "the store answered an input with {status}"),
             NotFetched::Link(why) | NotFetched::Content(why) => f.write_str(why),
@@ -378,24 +378,64 @@ impl Read for Chunks {
     }
 }
 
+/// A store's url names a public address, and the client connects to the address it checked: a name that resolves to
+/// no public address is not reached, so a door cannot have the node read or write a service on its loopback or LAN.
+struct PublicOnly;
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let host = name.as_str().to_string();
+            let found: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| crate::image::public(a.ip()))
+                .collect();
+            if found.is_empty() {
+                return Err(format!("{host} resolves to no public address").into());
+            }
+            Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Whether a url's host is a public address when it is written as one; a name is held by [`PublicOnly`].
+fn literal_public(url: &str) -> bool {
+    let host = crate::settings::url_host(url);
+    let bare = host.trim_start_matches('[').split(']').next().unwrap_or(host);
+    let bare = if host.starts_with('[') {
+        bare
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    bare.parse::<std::net::IpAddr>().map_or(true, crate::image::public)
+}
+
 #[derive(Clone)]
 pub struct Storage {
     client: reqwest::Client,
     cleartext: Cleartext,
+    private: bool,
     stall: Duration,
 }
 
 impl Storage {
-    pub fn new(cleartext: Cleartext, connect: Duration, stall: Duration) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
+    /// `private` lets the urls a door hands name private addresses, for a door that is at one itself: on this machine
+    /// or its LAN, where its store is too.
+    pub fn new(cleartext: Cleartext, private: bool, connect: Duration, stall: Duration) -> Result<Self, String> {
+        let mut client = reqwest::Client::builder()
             .connect_timeout(connect)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")));
+        if !private {
+            client = client.dns_resolver(std::sync::Arc::new(PublicOnly));
+        }
+        let client = client
             .build()
             .map_err(|e| format!("the HTTP client could not be made: {e}"))?;
         Ok(Self {
             client,
             cleartext,
+            private,
             stall,
         })
     }
@@ -407,7 +447,7 @@ impl Storage {
         room: &mut u64,
         progress: &AtomicU64,
     ) -> Result<u64, NotFetched> {
-        if !self.cleartext.allows(&input.url) {
+        if !self.allows(&input.url) {
             return Err(NotFetched::NotAllowed);
         }
         let response = tokio::time::timeout(self.stall, self.client.get(&input.url).send())
@@ -491,9 +531,9 @@ impl Storage {
         body: Option<String>,
         answered_within: Option<std::time::Duration>,
     ) -> Result<(u16, String), String> {
-        if !self.cleartext.allows(url) {
+        if !self.allows(url) {
             return Err(
-                "the store's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
+                "the store's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let mut request = self.client.request(method, url);
@@ -519,10 +559,14 @@ impl Storage {
         self.stall
     }
 
+    fn allows(&self, url: &str) -> bool {
+        self.cleartext.allows(url) && (self.private || literal_public(url))
+    }
+
     pub async fn put(&self, url: &str, part: bytes::Bytes) -> Result<Option<String>, String> {
-        if !self.cleartext.allows(url) {
+        if !self.allows(url) {
             return Err(
-                "a part's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
+                "a part's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let response = self
@@ -549,9 +593,9 @@ impl Storage {
         bytes: u64,
         headers: &[(&str, &str)],
     ) -> Result<String, String> {
-        if !self.cleartext.allows(url) {
+        if !self.allows(url) {
             return Err(
-                "a file's url is not https, and BEST_PEER_MEMBER_CLEARTEXT does not allow http to its host".into(),
+                "a file's url is not https to a public address: http only to its host with BEST_PEER_MEMBER_CLEARTEXT, a private address only when the door is at one".into(),
             );
         }
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
@@ -645,8 +689,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_door_off_private_addresses_hands_no_url_the_node_reaches_on_its_loopback_or_lan() {
+        let store = Storage::new(Cleartext::Vpn, false, Duration::from_secs(1), Duration::from_secs(1)).unwrap();
+        for url in [
+            "http://127.0.0.1:8080/k",
+            "https://10.0.0.7/k",
+            "https://[::1]:9000/k",
+            "https://169.254.169.254/latest",
+            "https://localhost/k",
+        ] {
+            assert!(store.put(url, bytes::Bytes::from_static(b"x")).await.is_err(), "{url}");
+        }
+        assert!(store.allows("https://203.0.113.9/k"));
+        assert!(store.allows("https://store.example/k"));
+        let private = Storage::new(
+            Cleartext::Loopback,
+            true,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(
+            private.allows("http://127.0.0.1:8080/k"),
+            "a door on loopback hands loopback urls"
+        );
+    }
+
+    #[tokio::test]
     async fn an_input_at_an_address_the_node_does_not_allow_tells_the_renter_no_setting_of_the_node() {
-        let store = Storage::new(Cleartext::Loopback, Duration::from_secs(1), Duration::from_secs(1)).unwrap();
+        let store = Storage::new(
+            Cleartext::Loopback,
+            true,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+        )
+        .unwrap();
         let input = Input {
             key: "k".into(),
             bytes: Some(1),

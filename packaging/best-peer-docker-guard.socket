@@ -1,0 +1,12 @@
+[Unit]
+Description=best-peer's Docker guard: the member's one way to the engine
+
+[Socket]
+ListenStream=/run/best-peer-docker.sock
+SocketUser=root
+SocketGroup=best-peer
+SocketMode=0660
+Accept=no
+
+[Install]
+WantedBy=sockets.target

@@ -79,14 +79,16 @@ async fn serve() -> Ended {
         tracing::info!("{unread}");
     }
     let gpu = cards.gpu;
-    let runtime = DockerRuntime::connect("127.0.0.1")
+    let runtime = DockerRuntime::connect(&crate::proxy::RELAY_HOST.to_string())
         .await
         .unwrap_or_else(|e| {
             fail(&format!(
                 "{e}: the node runs each order in a Docker container, so the Docker engine must answer on this host"
             ))
         })
-        .with_disk_helper(settings.disk_helper.clone());
+        .with_disk_helper(settings.disk_helper.clone())
+        .letting_go_only_when_asked()
+        .with_doors_network(crate::proxy::DOORS_NETWORK, crate::proxy::DOORS_BRIDGE);
     let mut stopped = Box::pin(crate::stopped_by_owner().unwrap_or_else(|why| fail(&why)));
     let tuning = Tuning::default();
     if let Some(token) = settings.onboarding.clone() {

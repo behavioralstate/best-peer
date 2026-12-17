@@ -11,6 +11,7 @@ inside=best-peer-x86_64-unknown-linux-gnu
 bin=/usr/local/bin/best-peer
 unit=/etc/systemd/system/best-peer-member.service
 helper_bin=/usr/local/bin/best-peer-disk
+guard_bin=/usr/local/bin/best-peer-docker-guard
 units=/etc/systemd/system
 lib=/usr/local/lib/best-peer-member
 data=/var/lib/best-peer-member
@@ -32,6 +33,11 @@ best-peer's disk helper and the root side of the member's upgrades.
 
 --version <x.y.z>  installs that release of best-peer's, not the latest
 --build <sha>      installs only when that build is the release's, and refuses otherwise
+--tune-docker      also sets Docker's max-concurrent-downloads to 8, for faster pulls; Docker's settings are left alone
+                   without it
+--no-firewall      installs no firewall for the node (best-peer-member-firewall), for a host whose own firewall
+                   holds the node's user and its doors as the member's README says; kept for later runs and
+                   upgrades until /etc/best-peer-member/no-firewall is removed
 
 Every release's SHA256SUMS is signed by best-peer's release key, which this installer holds and keeps in
 /etc/best-peer-member/release-key.pem: nothing is installed from a release whose signature does not match it, and
@@ -44,8 +50,19 @@ USAGE
 
 build=""
 version=""
+tune_docker=no
+firewall=yes
+[ ! -e /etc/best-peer-member/no-firewall ] || firewall=no
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--no-firewall)
+		firewall=no
+		shift
+		;;
+	--tune-docker)
+		tune_docker=yes
+		shift
+		;;
 	--version)
 		[ $# -ge 2 ] || fail "--version takes a release's version, as 0.0.45"
 		version="$2"
@@ -78,6 +95,8 @@ for tool in curl tar sha256sum openssl cmp awk systemctl useradd usermod install
 	command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed and is not installed"
 done
 getent group docker >/dev/null || fail "Docker is not installed: install Docker Engine first, then run this again"
+[ "$firewall" = no ] || command -v nft >/dev/null 2>&1 ||
+	fail "nft is needed for the node's firewall and is not installed (nftables): install it, or run with --no-firewall when the host's own firewall holds the node"
 
 is_sha() {
 	printf '%s' "$1" | grep -Eq '^[0-9a-f]{40}$'
@@ -140,7 +159,8 @@ echo "Installing best-peer build $build from $from."
 fetch "$archive" "$tmp/$archive"
 checked "$archive"
 tar -xzf "$tmp/$archive" -C "$tmp" || fail "$archive could not be unpacked: nothing was installed"
-for file in best-peer best-peer-disk best-peer-disk.socket best-peer-disk@.service best-peer-member.service; do
+for file in best-peer best-peer-disk best-peer-disk.socket best-peer-disk@.service best-peer-member.service \
+	best-peer-docker-guard best-peer-docker-guard.socket best-peer-docker-guard.service; do
 	[ -f "$tmp/$inside/$file" ] || fail "$archive holds no $file: nothing was installed"
 done
 grep -q "$build" "$tmp/$inside/best-peer" || fail "the binary in $archive is not build $build: nothing was installed"
@@ -148,7 +168,10 @@ fetch install-member.sh "$tmp/install-member.sh"
 checked install-member.sh
 
 getent passwd best-peer >/dev/null || useradd --system --home-dir "$data" --shell /usr/sbin/nologin --user-group best-peer
-usermod --groups docker best-peer
+usermod --groups '' best-peer
+getent passwd best-peer-guard >/dev/null ||
+	useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --user-group best-peer-guard
+usermod --groups docker,best-peer best-peer-guard
 
 install -d -m 0700 -o root -g root "$conf"
 install -m 0644 -o root -g root "$tmp/release-key.pem" "$conf/release-key.pem"
@@ -170,6 +193,8 @@ given_data="$(sed -n 's/^BEST_PEER_MEMBER_DATA=//p' "$env_file" | tail -n 1)"
 
 was_running=no
 systemctl is-active --quiet best-peer-member 2>/dev/null && was_running=yes
+at_boot=yes
+[ -e "$unit" ] && ! systemctl is-enabled --quiet best-peer-member 2>/dev/null && at_boot=no
 
 if [ -e "$bin" ] && ! cmp -s "$bin" "$tmp/$inside/best-peer"; then
 	cp -p "$bin" "$bin.previous"
@@ -180,6 +205,9 @@ install -m 0644 -o root -g root "$tmp/$inside/best-peer-member.service" "$unit"
 install -m 0755 -o root -g root "$tmp/$inside/best-peer-disk" "$helper_bin.new"
 mv -f "$helper_bin.new" "$helper_bin"
 install -m 0644 -o root -g root "$tmp/$inside/best-peer-disk.socket" "$tmp/$inside/best-peer-disk@.service" "$units/"
+install -m 0755 -o root -g root "$tmp/$inside/best-peer-docker-guard" "$guard_bin.new"
+mv -f "$guard_bin.new" "$guard_bin"
+install -m 0644 -o root -g root "$tmp/$inside/best-peer-docker-guard.socket" "$tmp/$inside/best-peer-docker-guard.service" "$units/"
 
 install -d -m 0755 -o root -g root "$lib"
 install -d -m 0700 -o best-peer -g best-peer "$data"
@@ -198,6 +226,7 @@ lib=/usr/local/lib/best-peer-member
 bin=/usr/local/bin/best-peer
 unit=/etc/systemd/system/best-peer-member.service
 helper_bin=/usr/local/bin/best-peer-disk
+guard_bin=/usr/local/bin/best-peer-docker-guard
 units=/etc/systemd/system
 bound="${BEST_PEER_MEMBER_UPGRADE_BOUND:-600}"
 
@@ -286,9 +315,17 @@ put_back() {
 	install -m 0755 -o root -g root "$lib/before/best-peer-disk" "$helper_bin.new"
 	mv -f "$helper_bin.new" "$helper_bin"
 	install -m 0644 -o root -g root "$lib/before/best-peer-disk.socket" "$lib/before/best-peer-disk@.service" "$units/"
+	if [ -e "$lib/before/best-peer-docker-guard" ]; then
+		install -m 0755 -o root -g root "$lib/before/best-peer-docker-guard" "$guard_bin.new"
+		mv -f "$guard_bin.new" "$guard_bin"
+		install -m 0644 -o root -g root "$lib/before/best-peer-docker-guard.socket" "$lib/before/best-peer-docker-guard.service" "$units/"
+	else
+		usermod --groups docker best-peer
+	fi
 	[ -e "$lib/before/build" ] && install -m 0644 -o root -g root "$lib/before/build" "$conf/build"
 	systemctl daemon-reload
 	systemctl restart best-peer-disk.socket || true
+	systemctl try-restart best-peer-docker-guard.service || true
 	systemctl restart best-peer-member || true
 	answer failed "$(printf '%s\n%s' "$failed" "$wanted" | grep -E '^[0-9a-f]{40}$')"
 	forget pending accepted
@@ -301,6 +338,10 @@ cp -p "$bin" "$lib/before/best-peer"
 cp -p "$unit" "$lib/before/best-peer-member.service"
 cp -p "$helper_bin" "$lib/before/best-peer-disk"
 cp -p "$units/best-peer-disk.socket" "$units/best-peer-disk@.service" "$lib/before/"
+if [ -e "$guard_bin" ]; then
+	cp -p "$guard_bin" "$lib/before/best-peer-docker-guard"
+	cp -p "$units/best-peer-docker-guard.socket" "$units/best-peer-docker-guard.service" "$lib/before/"
+fi
 [ -e "$conf/build" ] && cp -p "$conf/build" "$lib/before/build"
 forget accepted
 answer pending "$wanted"
@@ -350,16 +391,141 @@ WantedBy=multi-user.target
 PATH
 install -m 0644 -o root -g root "$tmp/best-peer-member-upgrade.service" "$tmp/best-peer-member-upgrade.path" "$units/"
 
+cat >"$tmp/firewall" <<'FIREWALL'
+#!/bin/sh
+# The node's firewall, loaded before best-peer-member starts: the node's user reaches no private, loopback or
+# link-local address but DNS, its jobs' relay address and its own door's; only it and root reach the relay address and
+# the doors' bridge; and a job's door reaches no private address and nothing on the host, nor is reached by anything
+# but its relay.
+set -eu
+uid="$(id -u best-peer)"
+door="$(sed -n 's/^BEST_PEER_MEMBER_DOOR=//p' /etc/best-peer-member/env 2>/dev/null | tail -n 1)"
+host="${door#*://}"
+host="${host%%/*}"
+host="${host##*@}"
+case "$host" in
+\[*)
+	host="${host#\[}"
+	host="${host%%]*}"
+	;;
+*) host="${host%:*}" ;;
+esac
+door4=""
+door6=""
+case "$host" in
+'') ;;
+*:*) door6="$host" ;;
+*[!0-9.]*)
+	for address in $(getent ahosts "$host" 2>/dev/null | awk '{ print $1 }' | sort -u); do
+		case "$address" in
+		*:*) door6="$door6${door6:+, }$address" ;;
+		*) door4="$door4${door4:+, }$address" ;;
+		esac
+	done
+	;;
+*) door4="$host" ;;
+esac
+{
+	echo "table inet best_peer_member"
+	echo "delete table inet best_peer_member"
+	cat <<RULES
+table inet best_peer_member {
+	set private4 {
+		type ipv4_addr; flags interval
+		elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }
+	}
+	set private6 {
+		type ipv6_addr; flags interval
+		elements = { ::/128, ::1/128, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 }
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		ip daddr 127.77.0.1 meta skuid != { 0, $uid } reject
+		oifname "bp-doors" meta skuid != { 0, $uid } ct state new reject
+		meta skuid $uid jump node
+	}
+	chain node {
+		udp dport 53 accept
+		tcp dport 53 accept
+		ip daddr 127.77.0.1 accept
+RULES
+	[ -z "$door4" ] || echo "		ip daddr { $door4 } accept"
+	[ -z "$door6" ] || echo "		ip6 daddr { $door6 } accept"
+	cat <<'RULES'
+		ip daddr @private4 reject
+		ip6 daddr @private6 reject
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifname "bp-doors" ct state new drop
+		iifname "bp-doors" udp dport 53 accept
+		iifname "bp-doors" tcp dport 53 accept
+		iifname "bp-doors" ip daddr @private4 reject
+		iifname "bp-doors" ip6 daddr @private6 reject
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "bp-doors" ct state established,related accept
+		iifname "bp-doors" drop
+	}
+}
+RULES
+} | nft -f -
+FIREWALL
+cat >"$tmp/best-peer-member-firewall.service" <<'SERVICE'
+[Unit]
+Description=best-peer member firewall: what the node's user and its jobs' doors may reach
+Before=best-peer-member.service
+PartOf=best-peer-member.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/best-peer-member/firewall
+ExecStop=/usr/sbin/nft delete table inet best_peer_member
+SERVICE
+cat >"$tmp/firewall.conf" <<'DROPIN'
+[Unit]
+Requires=best-peer-member-firewall.service
+After=best-peer-member-firewall.service
+DROPIN
+if [ "$firewall" = yes ]; then
+	install -m 0755 -o root -g root "$tmp/firewall" "$lib/firewall"
+	sed -i "s#^ExecStop=/usr/sbin/nft#ExecStop=$(command -v nft)#" "$tmp/best-peer-member-firewall.service"
+	install -m 0644 -o root -g root "$tmp/best-peer-member-firewall.service" "$units/"
+	install -d -m 0755 -o root -g root "$units/best-peer-member.service.d"
+	install -m 0644 -o root -g root "$tmp/firewall.conf" "$units/best-peer-member.service.d/firewall.conf"
+	rm -f "$conf/no-firewall"
+else
+	: >"$conf/no-firewall"
+	systemctl stop best-peer-member-firewall >/dev/null 2>&1 || true
+	rm -f "$units/best-peer-member.service.d/firewall.conf" "$units/best-peer-member-firewall.service" "$lib/firewall"
+	echo "No firewall is installed for the node (--no-firewall): the host's own firewall holds the node's user and its doors, as the member's README says."
+fi
+
 systemctl daemon-reload
-systemctl enable best-peer-member >/dev/null 2>&1
+if [ "$firewall" = yes ]; then
+	systemctl restart best-peer-member-firewall ||
+		fail "the node's firewall did not load, so the node is not started: journalctl -u best-peer-member-firewall says why"
+fi
+if [ "$at_boot" = yes ]; then
+	systemctl enable best-peer-member >/dev/null 2>&1
+else
+	echo "best-peer-member is left as its owner set it: not started at boot (systemctl enable best-peer-member starts it at boot)."
+fi
 systemctl enable best-peer-member-upgrade.path >/dev/null 2>&1
 systemctl start best-peer-member-upgrade.path
 systemctl enable best-peer-disk.socket >/dev/null 2>&1
 systemctl restart best-peer-disk.socket
+systemctl enable best-peer-docker-guard.socket >/dev/null 2>&1
+systemctl restart best-peer-docker-guard.socket
+systemctl try-restart best-peer-docker-guard.service
 
 docker_conf=/etc/docker/daemon.json
 downloads=8
-if ! command -v dockerd >/dev/null 2>&1; then
+if [ "$tune_docker" = no ]; then
+	echo "Docker's settings are left as they are (--tune-docker sets max-concurrent-downloads to $downloads, for faster pulls)."
+elif ! command -v dockerd >/dev/null 2>&1; then
 	echo "Docker's settings are left as they are: dockerd is not on root's PATH, so $docker_conf may not be the file this Docker reads."
 elif grep -q '"max-concurrent-downloads"' "$docker_conf" 2>/dev/null || systemctl cat docker 2>/dev/null | grep -Eq -- '--(max-concurrent-downloads|config-file)'; then
 	echo "Docker's max-concurrent-downloads is left as Docker's own settings have it."

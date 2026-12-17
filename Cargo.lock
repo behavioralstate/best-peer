@@ -328,6 +328,7 @@ version = "0.0.44"
 dependencies = [
  "async-trait",
  "best-peer-disk",
+ "best-peer-docker-guard",
  "best-peer-gpu",
  "best-peer-runtime",
  "bollard",
@@ -337,6 +338,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "best-peer-docker-guard"
+version = "0.0.44"
+dependencies = [
+ "best-peer-disk",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

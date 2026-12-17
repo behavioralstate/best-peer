@@ -129,18 +129,18 @@ impl Up {
 async fn a_value_the_platform_set_is_written_and_comes_back_over_the_env_at_the_next_start() {
     let u = up(&[("BEST_PEER_MEMBER_JOB_PIDS", "128")]).await;
     assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 128);
-    u.readings_times(3, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })).await;
-    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })));
+    u.readings_times(3, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
+    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })));
     assert_eq!(
         u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"],
         128,
         "it runs on what it started on until the restart"
     );
     let back = started(&u.vars);
-    assert_eq!(back.job_pids, 256);
+    assert_eq!(back.job_pids, 64);
     assert_eq!(
         best_peer_member::settable::report(&back, &[], false)["Values"]["BEST_PEER_MEMBER_JOB_PIDS"],
-        256
+        64
     );
 }
 
@@ -200,7 +200,7 @@ async fn a_change_taken_back_before_it_holds_is_no_longer_waited_for() {
 }
 
 #[tokio::test]
-async fn a_pinned_setting_is_ignored_and_reported_and_a_value_merely_in_the_env_is_not_protected() {
+async fn a_pinned_setting_is_ignored_and_reported_and_a_value_merely_in_the_env_is_lowered_by_the_platform() {
     let u = up(&[
         (
             "BEST_PEER_MEMBER_PINNED",
@@ -222,10 +222,10 @@ async fn a_pinned_setting_is_ignored_and_reported_and_a_value_merely_in_the_env_
     assert_eq!(now["Refused"], json!([]));
     u.readings_times(
         3,
-        json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256", "BEST_PEER_MEMBER_JOB_FILES": "2048" }),
+        json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256", "BEST_PEER_MEMBER_JOB_FILES": "512" }),
     )
     .await;
-    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_FILES": "2048" })));
+    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_FILES": "512" })));
 }
 
 #[tokio::test]
@@ -333,14 +333,46 @@ async fn a_name_outside_the_settable_list_is_ignored() {
 }
 
 #[tokio::test]
+async fn the_platform_raising_a_limit_the_machines_env_sets_is_refused_and_nothing_is_written() {
+    let u = up(&[
+        ("BEST_PEER_MEMBER_JOB_PIDS", "128"),
+        ("BEST_PEER_MEMBER_JOB_NETWORK", "off"),
+    ])
+    .await;
+    u.readings_times(
+        3,
+        json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256", "BEST_PEER_MEMBER_JOB_NETWORK": "on" }),
+    )
+    .await;
+    assert_eq!(u.file(), None);
+    let now = u.now().await;
+    let refused: Vec<&str> = now["Refused"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["Name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        refused,
+        ["BEST_PEER_MEMBER_JOB_NETWORK", "BEST_PEER_MEMBER_JOB_PIDS"],
+        "{now}"
+    );
+    assert!(
+        now["Refused"][0]["Why"].as_str().unwrap().contains("machine's own"),
+        "{now}"
+    );
+    assert_eq!(now["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 128);
+}
+
+#[tokio::test]
 async fn an_answer_with_no_settings_changes_nothing_at_all() {
     let u = up_with(
         &[("BEST_PEER_MEMBER_JOB_PIDS", "128")],
-        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "256" }"#),
+        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "96" }"#),
         3,
     )
     .await;
-    u.readings_times(2, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "512" })).await;
+    u.readings_times(2, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
     for body in [
         "{}",
         "not an answer",
@@ -351,16 +383,16 @@ async fn an_answer_with_no_settings_changes_nothing_at_all() {
         u.fake.answer_next("ReportReadings", 201, body);
         u.node.report_readings().await;
     }
-    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })));
+    assert_eq!(u.file(), Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "96" })));
     assert_eq!(
         u.now().await["Waiting"],
         true,
         "what it was waiting for it still waits for"
     );
-    u.readings(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "512" })).await;
+    u.readings(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
     assert_eq!(
         u.file(),
-        Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "512" })),
+        Some(json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })),
         "the count was neither lost nor advanced"
     );
 }
@@ -587,9 +619,10 @@ async fn the_disk_floor_past_what_the_disk_has_free_is_refused_saying_the_number
 
 #[tokio::test]
 async fn the_image_bound_past_what_the_disk_can_give_above_the_floor_being_applied_is_refused() {
-    let u = up_with(&[("BEST_PEER_MEMBER_DISK_FLOOR", "50G")], None, 99).await;
+    let u = up_with(&[("BEST_PEER_MEMBER_DISK_FLOOR", "10G")], None, 99).await;
     u.engine.set_image_room(Some(60 * GIB));
-    u.readings(json!({ "BEST_PEER_MEMBER_IMAGE_BOUND": "11G" })).await;
+    u.readings(json!({ "BEST_PEER_MEMBER_IMAGE_BOUND": "11G", "BEST_PEER_MEMBER_DISK_FLOOR": "50G" }))
+        .await;
     let now = u.now().await;
     assert_eq!(now["Refused"][0]["Name"], "BEST_PEER_MEMBER_IMAGE_BOUND");
     let why = now["Refused"][0]["Why"].as_str().unwrap();
@@ -597,7 +630,8 @@ async fn the_image_bound_past_what_the_disk_can_give_above_the_floor_being_appli
         why.contains("11G") && why.contains(&(10 * GIB).to_string()) && why.contains("BEST_PEER_MEMBER_DISK_FLOOR"),
         "{why}"
     );
-    u.readings(json!({ "BEST_PEER_MEMBER_IMAGE_BOUND": "10G" })).await;
+    u.readings(json!({ "BEST_PEER_MEMBER_IMAGE_BOUND": "10G", "BEST_PEER_MEMBER_DISK_FLOOR": "50G" }))
+        .await;
     assert_eq!(u.now().await["Refused"], json!([]));
     u.readings(json!({ "BEST_PEER_MEMBER_IMAGE_BOUND": "45G", "BEST_PEER_MEMBER_DISK_FLOOR": "10G" }))
         .await;

@@ -122,6 +122,7 @@ pub fn save(data: &Path, values: &Values) -> std::io::Result<()> {
 pub fn judge(settings: &Settings, answer: &Map<String, Value>, free: Option<u64>) -> Judged {
     let mut accepted = settings.applied.clone();
     let mut refused = Vec::new();
+    let own = settings.overlaid(&Values::new()).ok();
     for name in SETTABLE.into_iter().filter(|name| settings.platform_sets(name)) {
         let wanted = match answer.get(name) {
             None => None,
@@ -143,9 +144,13 @@ pub fn judge(settings: &Settings, answer: &Map<String, Value>, free: Option<u64>
             Some(text) => trial.insert(name.to_string(), text.to_string()),
             None => trial.remove(name),
         };
-        let judged = settings
-            .overlaid(&trial)
-            .and_then(|read| wanted.map_or(Ok(()), |text| within_the_disk(name, text, &read, free)));
+        let judged = settings.overlaid(&trial).and_then(|read| {
+            wanted.map_or(Ok(()), |text| {
+                within_the_disk(name, text, &read, free)?;
+                own.as_ref()
+                    .map_or(Ok(()), |own| within_the_machine(name, text, &read, own, settings))
+            })
+        });
         match judged {
             Ok(()) => accepted = trial,
             Err(why) => refused.push(refusal(name, wanted.unwrap_or_default(), why)),
@@ -159,6 +164,33 @@ fn refusal(name: &str, value: &str, why: String) -> Refusal {
         name: name.to_string(),
         value: value.to_string(),
         why: why.chars().filter(|c| !c.is_control()).take(MOST_WHY_CHARS).collect(),
+    }
+}
+
+/// What the machine's owner wrote in its env holds against the door: the door lowers a limit the owner set and never
+/// raises it, opens no network the owner closed, and lowers the disk's floor no further than the owner's.
+fn within_the_machine(
+    name: &str,
+    text: &str,
+    read: &Settings,
+    own: &Settings,
+    settings: &Settings,
+) -> Result<(), String> {
+    let raised = match name {
+        "BEST_PEER_MEMBER_JOB_MEMORY" => read.job_memory_bytes > own.job_memory_bytes,
+        "BEST_PEER_MEMBER_CPUS" => read.cpus > own.cpus,
+        "BEST_PEER_MEMBER_JOB_PIDS" => read.job_pids > own.job_pids,
+        "BEST_PEER_MEMBER_JOB_FILES" => read.job_files > own.job_files,
+        "BEST_PEER_MEMBER_JOB_NETWORK" => read.job_network && !own.job_network,
+        "BEST_PEER_MEMBER_DISK_FLOOR" => read.disk_floor_bytes < own.disk_floor_bytes,
+        _ => false,
+    };
+    let set_by_owner = settings.machine_sets(name) || name == "BEST_PEER_MEMBER_DISK_FLOOR";
+    match raised && set_by_owner {
+        true => Err(format!(
+            "{name}={text:?} goes past the machine's own value, which the platform may tighten and never loosen: the machine's owner changes it in the node's env"
+        )),
+        false => Ok(()),
     }
 }
 

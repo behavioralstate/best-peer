@@ -165,6 +165,10 @@ impl Settings {
         Ok(settings)
     }
 
+    pub fn machine_sets(&self, name: &str) -> bool {
+        self.machine.contains_key(name)
+    }
+
     pub fn platform_sets(&self, name: &str) -> bool {
         SETTABLE.contains(&name) && !self.pinned.iter().any(|pinned| pinned == name)
     }
@@ -1028,6 +1032,57 @@ mod tests {
         assert_eq!(
             Settings::read(env(&ten)).unwrap().readings_every,
             Duration::from_secs(10)
+        );
+    }
+
+    #[test]
+    fn the_door_lowers_the_machines_own_limits_and_never_raises_them_nor_its_floor() {
+        let mut pairs = complete();
+        pairs.extend([
+            ("BEST_PEER_MEMBER_JOB_MEMORY", "1G"),
+            ("BEST_PEER_MEMBER_JOB_PIDS", "100"),
+            ("BEST_PEER_MEMBER_JOB_NETWORK", "off"),
+            ("BEST_PEER_MEMBER_DISK_FLOOR", "40G"),
+        ]);
+        let s = Settings::read(env(&pairs)).unwrap();
+        let door = |name: &str, value: &str| {
+            let mut answer = serde_json::Map::new();
+            answer.insert(name.to_string(), serde_json::Value::String(value.into()));
+            crate::settable::judge(&s, &answer, None)
+        };
+        for (name, value) in [
+            ("BEST_PEER_MEMBER_JOB_MEMORY", "512M"),
+            ("BEST_PEER_MEMBER_JOB_PIDS", "50"),
+            ("BEST_PEER_MEMBER_DISK_FLOOR", "80G"),
+        ] {
+            assert!(
+                door(name, value).refused.is_empty(),
+                "{name}={value} is within the machine's own"
+            );
+        }
+        for (name, value) in [
+            ("BEST_PEER_MEMBER_JOB_MEMORY", "2G"),
+            ("BEST_PEER_MEMBER_JOB_PIDS", "200"),
+            ("BEST_PEER_MEMBER_JOB_NETWORK", "on"),
+            ("BEST_PEER_MEMBER_DISK_FLOOR", "0"),
+        ] {
+            let judged = door(name, value);
+            assert_eq!(judged.refused.len(), 1, "{name}={value}");
+            assert!(
+                judged.refused[0].why.contains("machine's own"),
+                "{}",
+                judged.refused[0].why
+            );
+        }
+        let open = Settings::read(env(&complete())).unwrap();
+        let mut answer = serde_json::Map::new();
+        answer.insert(
+            "BEST_PEER_MEMBER_JOB_PIDS".into(),
+            serde_json::Value::String("50".into()),
+        );
+        assert!(
+            crate::settable::judge(&open, &answer, None).refused.is_empty(),
+            "a limit the machine leaves is the door's"
         );
     }
 

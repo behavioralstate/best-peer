@@ -12,6 +12,7 @@ members = [
     "crates/native",
     "crates/engine-http",
     "crates/disk",
+    "crates/guard",
     "crates/member",
     "crates/peer",
 ]

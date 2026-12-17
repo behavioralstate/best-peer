@@ -266,8 +266,9 @@ pub fn close_to_the_peer(dir: BorrowedFd<'_>, peer: Peer) -> Result<(), String> 
 
 /// Lays a disk's root out: the root itself the peer's group's, `root_mode` (`0750` where root owns it, `0700` where
 /// the peer does), so no other user reaches what is on it; `peer/`, the peer's `0700`, for the job's record; `in/`,
-/// the peer's `0755`, for its inputs; and `out/` and `work/`, `0777`, for whoever the job runs as, reached through
-/// its binds.
+/// the peer's `0755`, for its inputs; and `out/`, `work/` and `land/`, `0777`, for whoever the job runs as, reached
+/// through its binds. Each is in the root, which the peer cannot change where root owns it, so none of them can be
+/// pointed elsewhere between a check of a bind from it and the engine's mount.
 pub fn lay_out(root: BorrowedFd<'_>, peer: Peer, root_mode: u32) -> Result<(), String> {
     rustix::fs::fchown(root, None, Some(rustix::fs::Gid::from_raw(peer.gid))).map_err(|e| format!("the root: {e}"))?;
     rustix::fs::fchmod(root, Mode::from_raw_mode(root_mode)).map_err(|e| format!("the root: {e}"))?;
@@ -276,6 +277,7 @@ pub fn lay_out(root: BorrowedFd<'_>, peer: Peer, root_mode: u32) -> Result<(), S
         ("in", 0o755, true),
         ("out", 0o777, false),
         ("work", 0o777, false),
+        ("land", 0o777, false),
     ] {
         let said = |e: rustix::io::Errno| format!("{name}/: {e}");
         rustix::fs::mkdirat(root, name, Mode::from_raw_mode(mode)).map_err(said)?;
@@ -499,6 +501,7 @@ mod tests {
         assert_eq!(mode(&root.join("in")), 0o755);
         assert_eq!(mode(&root.join("out")), 0o777);
         assert_eq!(mode(&root.join("work")), 0o777);
+        assert_eq!(mode(&root.join("land")), 0o777);
         assert!(
             lay_out(open(&root).as_fd(), me(), 0o750).is_err(),
             "a disk is laid out once"

@@ -1,0 +1,30 @@
+[Unit]
+Description=best-peer's Docker guard, passing on to the engine only the member's own calls
+Requires=best-peer-docker-guard.socket docker.service
+After=best-peer-docker-guard.socket docker.service
+
+[Service]
+ExecStart=/usr/local/bin/best-peer-docker-guard --caller best-peer --engine /var/run/docker.sock --bind-under /var/lib/best-peer-disk --bind-file /usr/local/bin/best-peer --publish-on 127.77.0.1
+User=best-peer-guard
+Group=best-peer-guard
+SupplementaryGroups=docker best-peer
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+LockPersonality=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes

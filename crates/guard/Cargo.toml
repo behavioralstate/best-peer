@@ -1,0 +1,23 @@
+[package]
+name = "best-peer-docker-guard"
+description = "The guard between a member and Docker: it answers the member on a socket of its own and passes on to the engine only the calls the member makes, on the member's own containers, networks and pulls, and only containers boxed as the member boxes them, so the member's user is in no docker group. Its rules are unit-tested, and the Docker adapter's own requests are checked against them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "best-peer-docker-guard"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { workspace = true, features = ["net", "io-util"] }
+best-peer-disk = { path = "../disk" }
+
+[dev-dependencies]
+tempfile = "3"
