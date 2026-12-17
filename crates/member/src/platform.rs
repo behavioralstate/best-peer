@@ -571,6 +571,9 @@ impl Platform {
     }
 
     async fn node_query(&self, query: &str, parameters: &[(&str, &str)]) -> Result<Option<Value>, String> {
+        if self.key_refused() {
+            return Err("not asked: the node's key was refused".into());
+        }
         let key = self.key_header()?;
         let asked = self
             .client
@@ -584,6 +587,9 @@ impl Platform {
         let status = asked.status().as_u16();
         if status == 404 {
             return Ok(None);
+        }
+        if status == 401 {
+            self.refuse_key();
         }
         if !asked.status().is_success() {
             return Err(format!("the platform answered {status}"));

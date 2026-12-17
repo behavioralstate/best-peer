@@ -165,6 +165,20 @@ async fn a_platform_that_does_not_answer_or_answers_what_cannot_be_read_removes_
 }
 
 #[tokio::test]
+async fn a_key_the_platform_refuses_for_the_runtimes_ends_the_node_and_asks_nothing_more() {
+    let fake = FakePlatform::start().await;
+    fake.name_runtimes(&[(RUNTIME, IMAGE)]);
+    let engine = Arc::new(engine());
+    let node = node_over(&fake, engine.clone(), &[]).await;
+    fake.answer_next("get-runtimes", 401, r#"{"error":"the key is not valid"}"#);
+    node.keep_runtimes().await;
+    node.keep_runtimes().await;
+    assert_eq!(fake.runtimes_asked().len(), 1, "a refused key asks nothing more");
+    let ended = tokio::time::timeout(Duration::from_secs(5), node.run(std::future::pending())).await;
+    assert_eq!(ended.ok(), Some(best_peer_member::Ended::KeyRefused));
+}
+
+#[tokio::test]
 async fn turned_off_the_node_asks_nothing_and_removes_the_runtimes_it_downloaded() {
     let fake = FakePlatform::start().await;
     fake.name_runtimes(&[(RUNTIME, IMAGE)]);
