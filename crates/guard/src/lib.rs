@@ -202,9 +202,29 @@ fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, St
 }
 
 fn only(map: &Map<String, Value>, allowed: &[&str], what: &str) -> Result<(), String> {
-    match map.iter().find(|(k, v)| !v.is_null() && !allowed.contains(&k.as_str())) {
-        Some((k, _)) => Err(format!("{what} sets {k}, which a member never sets")),
+    match map.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(k) => Err(format!("{what} sets {k}, which a member never sets")),
         None => Ok(()),
+    }
+}
+
+/// The body as the guard judges and passes it on: every key set to null left out, which the engine reads as not set,
+/// and refused when two keys of one object differ only in case, since the engine matches a key whatever its case and
+/// would take the one the guard did not judge.
+pub fn canonical(value: &mut Value) -> Result<(), String> {
+    match value {
+        Value::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            let mut seen = std::collections::HashSet::new();
+            for key in map.keys() {
+                if !seen.insert(key.to_lowercase()) {
+                    return Err(format!("it sets {key} twice, in two cases"));
+                }
+            }
+            map.values_mut().try_for_each(canonical)
+        }
+        Value::Array(items) => items.iter_mut().try_for_each(canonical),
+        _ => Ok(()),
     }
 }
 
@@ -455,7 +475,8 @@ pub fn member_network(answer: &Value) -> bool {
     let text = |name: &str| options.and_then(|o| o.get(name)).and_then(Value::as_str);
     ours(answer)
         && answer.get("Driver").and_then(Value::as_str) == Some("bridge")
-        && (answer.get("Internal").and_then(Value::as_bool) == Some(true)
+        && ((answer.get("Internal").and_then(Value::as_bool) == Some(true)
+            && text("com.docker.network.bridge.inhibit_ipv4") == Some("true"))
             || (answer.get("Name").and_then(Value::as_str) == Some(DOORS_NETWORK)
                 && text("com.docker.network.bridge.name") == Some(DOORS_BRIDGE)
                 && text("com.docker.network.bridge.enable_icc") == Some("false")))
@@ -518,10 +539,18 @@ impl<E: Engine + Sync> Guard<E> {
     /// as the guard read it, written again, so the engine reads only what was judged: a key given twice, which a reader
     /// may take either way, reaches it once.
     pub async fn decide(&self, method: &str, path: &str, query: Option<&str>, body: &[u8]) -> Result<Vec<u8>, String> {
-        let json = || serde_json::from_slice::<Value>(body).map_err(|_| "its body is not JSON".to_string());
+        let json = || {
+            let mut value = serde_json::from_slice::<Value>(body).map_err(|_| "its body is not JSON".to_string())?;
+            canonical(&mut value)?;
+            Ok::<_, String>(value)
+        };
         let judged = |value: &Value| serde_json::to_vec(value).map_err(|e| e.to_string());
-        match call(method, path, query)? {
-            Call::Plain | Call::ListContainers | Call::RemoveImage | Call::PruneImages => Ok(body.to_vec()),
+        let called = call(method, path, query)?;
+        if !matches!(called, Call::CreateContainer | Call::CreateNetwork | Call::Connect(_)) && !body.is_empty() {
+            return Err("it carries a body, where the call a member makes carries none".into());
+        }
+        match called {
+            Call::Plain | Call::ListContainers | Call::RemoveImage | Call::PruneImages => Ok(Vec::new()),
             Call::CreateContainer => {
                 let value = json()?;
                 let mode = value
@@ -545,11 +574,11 @@ impl<E: Engine + Sync> Guard<E> {
             }
             Call::OnContainer(id) => {
                 self.is_ours(&format!("/containers/{id}/json"), "container").await?;
-                Ok(body.to_vec())
+                Ok(Vec::new())
             }
             Call::OnNetwork(id) => {
                 self.is_ours(&format!("/networks/{id}"), "network").await?;
-                Ok(body.to_vec())
+                Ok(Vec::new())
             }
             Call::CreateNetwork => {
                 let value = json()?;
@@ -583,14 +612,14 @@ impl<E: Engine + Sync> Guard<E> {
                         before.remove(&image);
                     }
                 }
-                Ok(body.to_vec())
+                Ok(Vec::new())
             }
             Call::Tag { source, reference } => {
                 let mut before = self.before.lock().unwrap();
                 match before.get(&reference) {
                     Some(id) if *id == source => {
                         before.remove(&reference);
-                        Ok(body.to_vec())
+                        Ok(Vec::new())
                     }
                     _ => Err(format!(
                         "{reference} is given back only to the image the engine held under it before the member pulled it"
@@ -994,7 +1023,7 @@ mod tests {
             &json!({"Name": "open", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": false})
         ));
         assert!(member_network(
-            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": true})
+            &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Labels": {"best-peer": "1"}, "Internal": true, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}})
         ));
         assert!(!member_network(
             &json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true})
@@ -1041,7 +1070,7 @@ mod tests {
     fn closed() -> (&'static str, Value) {
         (
             "/networks/best-peer-o-1",
-            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}}),
+            json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}, "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}}),
         )
     }
 
@@ -1158,5 +1187,84 @@ mod tests {
                 .is_err(),
             "nothing was held under it"
         );
+    }
+
+    #[tokio::test]
+    async fn a_key_set_to_null_is_left_out_and_two_keys_in_two_cases_are_refused_since_the_engine_reads_either() {
+        let guard = guard(&[closed()]);
+        let mut body = unmounted();
+        body["hostconfig"] = Value::Null;
+        body["HostConfig"]["capdrop"] = Value::Null;
+        let passed = guard
+            .decide("POST", "/containers/create", None, body.to_string().as_bytes())
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&passed).unwrap(),
+            unmounted(),
+            "the nulls are not passed on"
+        );
+        let mut twins = unmounted();
+        twins["hostconfig"] = json!({"Privileged": true});
+        assert!(guard
+            .decide("POST", "/containers/create", None, twins.to_string().as_bytes())
+            .await
+            .unwrap_err()
+            .contains("two cases"));
+        let mut nested = unmounted();
+        nested["HostConfig"]["capdrop"] = json!([]);
+        assert!(guard
+            .decide("POST", "/containers/create", None, nested.to_string().as_bytes())
+            .await
+            .is_err());
+        let mut network = json!({"Name": "best-peer-o-2", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"},
+            "Options": {"com.docker.network.bridge.inhibit_ipv4": "true"}});
+        assert!(guard
+            .decide("POST", "/networks/create", None, network.to_string().as_bytes())
+            .await
+            .is_ok());
+        network["options"] = json!({});
+        assert!(guard
+            .decide("POST", "/networks/create", None, network.to_string().as_bytes())
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_call_that_takes_no_body_is_refused_one_so_a_form_cannot_change_what_was_judged() {
+        let guard = guard(&[(
+            "/containers/mine/json",
+            json!({"Config": {"Labels": {"best-peer": "1"}}}),
+        )]);
+        for (method, path, query) in [
+            ("POST", "/images/create", Some("fromImage=ghcr.io/x/y&tag=1")),
+            (
+                "POST",
+                "/images/prune",
+                Some("filters=%7B%22label%22%3A%5B%22best-peer.no-image-has-this%22%5D%7D"),
+            ),
+            ("POST", "/v1.24/containers/mine/start", None),
+            ("GET", "/_ping", None),
+        ] {
+            assert!(guard.decide(method, path, query, b"").await.is_ok(), "{method} {path}");
+            let form = b"fromImage=&fromSrc=http://169.254.169.254/x";
+            assert!(
+                guard
+                    .decide(method, path, query, form)
+                    .await
+                    .unwrap_err()
+                    .contains("carries a body"),
+                "{method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_closed_network_the_engine_answers_for_is_the_members_only_with_no_address_of_the_hosts_on_it() {
+        let closed = |options: Value| json!({"Name": "best-peer-o-1", "Driver": "bridge", "Internal": true, "Labels": {"best-peer": "1"}, "Options": options});
+        assert!(member_network(&closed(
+            json!({"com.docker.network.bridge.inhibit_ipv4": "true"})
+        )));
+        assert!(!member_network(&closed(json!({}))));
     }
 }

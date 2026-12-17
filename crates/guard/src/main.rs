@@ -193,6 +193,12 @@ mod serve {
         request
             .headers_mut()
             .insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+        match body.is_empty() {
+            true => request.headers_mut().remove(CONTENT_TYPE),
+            false => request
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json")),
+        };
         match guard.engine().send(request).await {
             Ok(response) => Ok(response.map(|b| b.boxed())),
             Err(e) => Ok(answer(

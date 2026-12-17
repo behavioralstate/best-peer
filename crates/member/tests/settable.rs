@@ -175,13 +175,13 @@ async fn a_saved_value_past_what_the_machines_env_now_sets_is_dropped_at_the_nex
 async fn a_node_started_on_the_file_reports_its_values_and_an_answer_equal_to_the_file_asks_no_restart() {
     let u = up_with(
         &[("BEST_PEER_MEMBER_JOB_PIDS", "128")],
-        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "256" }"#),
+        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "64" }"#),
         1,
     )
     .await;
     let before = std::fs::metadata(saved_at(&u.data)).unwrap().modified().unwrap();
-    assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 256);
-    u.readings_times(4, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })).await;
+    assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 64);
+    u.readings_times(4, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
     assert!(u.waiting().iter().all(|w| !w));
     assert_eq!(
         std::fs::metadata(saved_at(&u.data)).unwrap().modified().unwrap(),
@@ -192,7 +192,7 @@ async fn a_node_started_on_the_file_reports_its_values_and_an_answer_equal_to_th
 #[tokio::test]
 async fn the_written_file_is_private_and_nothing_half_written_stays_beside_it() {
     let u = up(&[]).await;
-    u.readings_times(3, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(3, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
     let mode = std::fs::metadata(saved_at(&u.data)).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     let names: Vec<String> = std::fs::read_dir(&u.data)
@@ -428,11 +428,11 @@ async fn an_answer_with_no_settings_changes_nothing_at_all() {
 async fn an_emptied_object_goes_back_to_the_machines_own_value() {
     let u = up_with(
         &[("BEST_PEER_MEMBER_JOB_PIDS", "128")],
-        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "256" }"#),
+        Some(r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "64" }"#),
         3,
     )
     .await;
-    assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 256);
+    assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 64);
     u.readings_times(3, json!({})).await;
     assert_eq!(u.file(), Some(json!({})));
     assert_eq!(started(&u.vars).job_pids, 128);
@@ -442,7 +442,7 @@ async fn an_emptied_object_goes_back_to_the_machines_own_value() {
 async fn the_change_waits_while_an_order_runs_with_waiting_told_and_takes_nothing_from_it() {
     let u = up(&[]).await;
     record(&u.data, "order-1", Some("container-1"));
-    u.readings_times(6, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "256" })).await;
+    u.readings_times(6, json!({ "BEST_PEER_MEMBER_JOB_PIDS": "64" })).await;
     assert_eq!(u.file(), None);
     assert_eq!(u.waiting(), vec![false, true, true, true, true, true]);
     let last = u.fake.received("ReportReadings").last().unwrap().data().clone();
@@ -563,7 +563,7 @@ async fn a_damaged_file_never_stops_the_start() {
         "[1, 2]",
         r#"{ "BEST_PEER_MEMBER_JOB_PIDS": 256 }"#,
         r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "many" }"#,
-        r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "256", "BEST_PEER_MEMBER_READINGS_SECONDS": "0" }"#,
+        r#"{ "BEST_PEER_MEMBER_JOB_PIDS": "64", "BEST_PEER_MEMBER_READINGS_SECONDS": "0" }"#,
     ] {
         let u = up_with(&[("BEST_PEER_MEMBER_JOB_PIDS", "128")], Some(damaged), 3).await;
         assert_eq!(u.now().await["Values"]["BEST_PEER_MEMBER_JOB_PIDS"], 128, "{damaged}");
@@ -691,7 +691,7 @@ async fn with_the_engines_room_unknown_a_disk_value_is_accepted() {
 async fn taking_a_disk_setting_back_to_the_machines_own_is_never_refused_for_the_disk() {
     let u = up_with(
         &[("BEST_PEER_MEMBER_DISK_FLOOR", "500G")],
-        Some(r#"{ "BEST_PEER_MEMBER_DISK_FLOOR": "10G" }"#),
+        Some(r#"{ "BEST_PEER_MEMBER_DISK_FLOOR": "600G" }"#),
         99,
     )
     .await;

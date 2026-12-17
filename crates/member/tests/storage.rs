@@ -2234,7 +2234,7 @@ fn logs_of(up: &Up) -> String {
 async fn an_order_that_lands_has_land_mounted_away_from_the_disks_shared_parts_and_one_that_does_not_has_none() {
     let up = Up::new().await;
     let (_, land) = up_landing(&up, "order-1").await;
-    assert_eq!(land, up.engine.disk_of("order-1").join("peer").join("land"));
+    assert_eq!(land, up.engine.disk_of("order-1").join("land"));
     assert!(land.join(".tmp").is_dir());
     up.stop().await;
 
@@ -2247,7 +2247,7 @@ async fn an_order_that_lands_has_land_mounted_away_from_the_disks_shared_parts_a
         .mounts
         .iter()
         .all(|m| m.container != "/land"));
-    assert!(!up.engine.disk_of("order-2").join("peer").join("land").exists());
+    assert!(!up.engine.disk_of("order-2").join("land").exists());
     up.stop().await;
 }
 

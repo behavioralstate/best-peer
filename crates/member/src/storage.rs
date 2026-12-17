@@ -418,6 +418,7 @@ pub(crate) fn host_address(url: &str) -> Result<Option<std::net::IpAddr>, ()> {
 #[derive(Clone)]
 pub struct Storage {
     client: reqwest::Client,
+    open_client: reqwest::Client,
     cleartext: Cleartext,
     private: bool,
     stall: Duration,
@@ -427,18 +428,21 @@ impl Storage {
     /// `private` lets the urls a door hands name private addresses, for a door that is at one itself: on this machine
     /// or its LAN, where its store is too.
     pub fn new(cleartext: Cleartext, private: bool, connect: Duration, stall: Duration) -> Result<Self, String> {
-        let mut client = reqwest::Client::builder()
-            .connect_timeout(connect)
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")));
-        if !private {
-            client = client.dns_resolver(std::sync::Arc::new(PublicOnly));
-        }
-        let client = client
-            .build()
-            .map_err(|e| format!("the HTTP client could not be made: {e}"))?;
+        let builder = || {
+            reqwest::Client::builder()
+                .connect_timeout(connect)
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(concat!("best-peer-member/", env!("CARGO_PKG_VERSION")))
+        };
+        let made = |b: reqwest::ClientBuilder| b.build().map_err(|e| format!("the HTTP client could not be made: {e}"));
+        let open_client = made(builder())?;
+        let client = match private {
+            true => open_client.clone(),
+            false => made(builder().dns_resolver(std::sync::Arc::new(PublicOnly)))?,
+        };
         Ok(Self {
             client,
+            open_client,
             cleartext,
             private,
             stall,
@@ -567,6 +571,16 @@ impl Storage {
     /// Whether the urls a door hands may name private addresses, its own being at one.
     pub fn private(&self) -> bool {
         self.private
+    }
+
+    /// The same storage for the urls the node builds itself from the owner's own store (`BEST_PEER_MEMBER_STORE`),
+    /// which the door does not choose: held to the cleartext rule alone, at whatever address the owner named.
+    pub fn owners(&self) -> Self {
+        Self {
+            client: self.open_client.clone(),
+            private: true,
+            ..self.clone()
+        }
     }
 
     fn allows(&self, url: &str) -> bool {

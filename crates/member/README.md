@@ -165,10 +165,13 @@ as a user of its own, `best-peer-guard`, the one in the docker group; the node's
 guard answers the node's user alone and passes on to the engine only the calls a member makes:
 
 - the engine's own answers about itself, its events, and its containers listed by the member's label;
-- a container made only as the member makes one: its label on it; no privilege, added capability or host namespace;
-  devices only an NVIDIA card's request or an AMD card's nodes; binds only from the disk helper's disks and of the
-  node's own binary, through no link and no directory the node's user can change; ports only on `127.77.0.1`; and a
-  network that is none, the engine's default, or one the member made;
+- a container made only as the member makes one: its label on it; every capability dropped and no new privileges; no
+  privilege, added capability or host namespace; devices only an NVIDIA card's request or an AMD card's nodes; binds
+  only from the disk helper's disks and of the node's own binary, read-only, through no link and no directory the
+  node's user can change; ports only on `127.77.0.1`; and a network that is none, or a closed one or the doors' one
+  the member made, never the engine's default;
+- a body only on the calls that take one (a container, a network, a connection), passed on as the guard read it: a key
+  set to null left out, and two keys that differ only in case refused, since the engine reads a key whatever its case;
 - calls on a container or network only when it carries the member's label, so the owner's own are never stopped,
   read, removed or joined;
 - pulls (never an import), removing an image only when nothing uses it, a prune only by the label no image has, and a
@@ -371,7 +374,7 @@ since Docker's disk is known only once the engine answers.
 | `BEST_PEER_MEMBER_BUSY_AFTER` | `30s` | ...for this long makes the card busy. |
 | `BEST_PEER_MEMBER_FREE_AFTER` | `5m` | Under both for this long frees it. |
 | `BEST_PEER_MEMBER_DATA` | `~/.best-peer-member` | Where the node keeps its records of the orders it runs, `runs/<order id>.json`, or `runs/<SHA-256 of the order id>.json` for an id that is not 1 to 128 letters, digits, `-` and `_` (a record an earlier node named by the id's hex is still read, and renamed when next written) (the node's name, the SHA-256 of the account id, the order, the container, the device, the image, whether the node downloaded it, the host memory its container holds, which a record without it counts as all of `BEST_PEER_MEMBER_JOB_MEMORY`, and for an order with a disk its size, when its output's upload began, the order's end fact, kept until the output is stored or failed, and whether its disk is being removed; never the key or the account). Beside them, `kept.json`, the runtimes the node downloaded to keep. `left.json` holds the digests waiting for a next order, with when each was left and the room it took (see the numbered list below). `settings.json` holds what the platform set for this node, name to text, mode 0600 ([Settings](#settings)); the node never takes `BEST_PEER_MEMBER_DATA` itself from it. Made 0700 when it is not there; one that is there is never changed and must belong to the user running the node and be 0700, else the node refuses to start naming it. A link to a directory is followed, and the directory it names is held to the same. Locked by one node at a time. |
-| `BEST_PEER_MEMBER_CLEARTEXT` | (unset) | `vpn` lets an `http://` platform off loopback be reached, when a VPN already encrypts every hop. |
+| `BEST_PEER_MEMBER_CLEARTEXT` | (unset) | `vpn` lets an `http://` platform off loopback be reached, when a VPN already encrypts every hop. The urls the door hands the node (an input's, an output's or a landed file's, and the gateway's) are held to public addresses besides, unless the door itself is at a private one, on this machine or its LAN: a name is reached only at a public address it resolves to, and a refused one is told as "not https to a public address". The node's own store, `BEST_PEER_MEMBER_STORE`, is the owner's choice, not the door's, and is reached at whatever address it names. |
 | `BEST_PEER_MEMBER_PINNED` | (unset) | The settings the platform may not change, split by commas, from the eighteen it can set: each stays the machine's own. A name outside them refuses the start, naming it, but `BEST_PEER_MEMBER_SPEED_TEST`, a setting the node no longer has, is passed over. |
 | `RUST_LOG` | `info` | The log's filter. |
 

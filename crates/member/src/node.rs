@@ -2395,11 +2395,11 @@ impl Node {
                     inputs[at].url = store.read(&named.key, time::OffsetDateTime::now_utc());
                 }
             }
-            match self
-                .storage
-                .fetch(&inputs[at], &input, &mut room, &progress.bytes)
-                .await
-            {
+            let storage = match inputs[at].store.is_some() && self.settings.own_store.is_some() {
+                true => self.storage.owners(),
+                false => self.storage.clone(),
+            };
+            match storage.fetch(&inputs[at], &input, &mut room, &progress.bytes).await {
                 Ok(read) => {
                     fetched += read;
                     at += 1;
@@ -2617,7 +2617,10 @@ impl Node {
                 {
                     Some(store) => {
                         let single = store.single(&named.key, time::OffsetDateTime::now_utc());
-                        self.storage.put_file(&single.url, file, bytes, single.headers).await
+                        self.storage
+                            .owners()
+                            .put_file(&single.url, file, bytes, single.headers)
+                            .await
                     }
                     None => {
                         tracing::warn!(%order, store = %named.url, "the door named a store, or a place in it, the node holds no key for: a file of the order's /land is not written");
@@ -3062,7 +3065,12 @@ impl Node {
         let now = time::OffsetDateTime::now_utc;
         let upload = match store.open(key, now()) {
             None => String::new(),
-            Some(url) => match self.storage.call(reqwest::Method::POST, &url, None, None).await {
+            Some(url) => match self
+                .storage
+                .owners()
+                .call(reqwest::Method::POST, &url, None, None)
+                .await
+            {
                 Ok((200, body)) => match store.opened(&body) {
                     Some(upload) => upload,
                     None => {
@@ -3103,6 +3111,7 @@ impl Node {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 match self
                     .storage
+                    .owners()
                     .call(method, &commit.url, Some(commit.body), Some(left))
                     .await
                 {
@@ -3126,7 +3135,7 @@ impl Node {
         };
         let aborted = tokio::time::timeout(
             ABORT_WITHIN.min(self.storage.stall()),
-            self.storage.call(reqwest::Method::DELETE, &abort, None, None),
+            self.storage.owners().call(reqwest::Method::DELETE, &abort, None, None),
         )
         .await;
         let unaborted = match aborted {
@@ -3218,7 +3227,11 @@ impl Node {
                     }
                 },
             };
-            let stored = self.storage.put(&url, part.clone()).await.and_then(|etag| {
+            let storage = match target {
+                Target::Store { .. } => self.storage.owners(),
+                Target::Door => self.storage.clone(),
+            };
+            let stored = storage.put(&url, part.clone()).await.and_then(|etag| {
                 let tag = match target {
                     Target::Store { store, .. } => store.part_tag(number, etag.as_deref()),
                     Target::Door => etag,
