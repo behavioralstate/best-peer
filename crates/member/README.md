@@ -477,6 +477,10 @@ and only registries the host owner trusts belong on the list.
    those. When the engine already holds that digest under that repository, nothing is pulled; otherwise the digest is
    pulled, which makes no tag. `ImagePulling` follows with `progress_pct` as the engine reports it (by steps of ten,
    at least every five seconds, 100 once the image is there: at once when nothing is pulled), then `ImagePulled`, and
+   while the pull goes each `report-readings` names the order in `Pulling` (`Order`, `Bytes` and `TotalBytes` of its
+   layers' download as the engine reports them, and `BytesPerSecond`, the bytes over the time since the pull began;
+   `Bytes` reaches `TotalBytes` once the download is done while the engine still unpacks), told on the account's stream
+   as `PullProgress`, never kept, and
    the container runs that digest; the facts name the image as the order did. What an order can learn from them, and
    from how long they take, is only whether the machine it was placed on, which it is not told of, already held a public image at the registry's current digest, an earlier order's included, and never whose. An order never makes, moves or removes a
    tag on the host: a tag the owner holds at an older image stays on it, and a tag the owner pulls while an order
@@ -486,7 +490,7 @@ and only registries the host owner trusts belong on the list.
    downloads nothing: its registry is still asked, with that order's own credential, so an account runs what it may
    pull and nothing else. It is removed, oldest first, when it has waited `WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR`, when the engine's disk falls under
    `WINDLET_NODE_MEMBER_DISK_FLOOR`, before a pull while the disk has less free than `WINDLET_NODE_MEMBER_DISK_FLOOR` and `WINDLET_NODE_MEMBER_IMAGE_BOUND` together (with no bound set, before every pull; nothing says how much a pull will take, so a small image's pull lets go of a large one under that line, and an order of the same image never does), and before an order's
-   disk that would not fit beside it. While no order runs on the node, whose image could share its layers, `FreeDiskBytes` and `ImageRoomBytes` count the room it took, read across its pull, as free, so it never costs a size its place on the menu; a pull that ran beside another pull or another order counts nothing, since it cannot tell its own bytes, and no pull counts past `WINDLET_NODE_MEMBER_IMAGE_BOUND`. One the engine no longer holds, an owner's prune say, or that has become a runtime the node keeps, is forgotten within a reading's time. One that cannot be removed, a container of the owner's on it say, is said once in the log, counts as no room, is tried again at every reading's time, and the next is taken. A `left.json` that cannot be read is said in the log at start, and the images it named stay on the engine until the owner removes them.
+   disk that would not fit beside it. While no order runs on the node, whose image could share its layers, `FreeDiskBytes` and `ImageRoomBytes` count the room it took, read across its pull, as free, so it never costs a size its place on the menu (`ImageRoomBytes` alone where the disk helper's directory and the engine's images share one file system: that room is the next pull's, which an order's disk never has, Windlet.Ui#14); a pull that ran beside another pull or another order counts nothing, since it cannot tell its own bytes, and no pull counts past `WINDLET_NODE_MEMBER_IMAGE_BOUND`. One the engine no longer holds, an owner's prune say, or that has become a runtime the node keeps, is forgotten within a reading's time. One that cannot be removed, a container of the owner's on it say, is said once in the log, counts as no room, is tried again at every reading's time, and the next is taken. A `left.json` that cannot be read is said in the log at start, and the images it named stay on the engine until the owner removes them.
    The order's record keeps the digest and says the node downloaded it before the pull begins, so
    an image whose order ended while the node was down is removed at its next start, once that order is ended; a
    record an earlier version of the node wrote names its image by tag alone, and that image is left on the engine,
@@ -514,7 +518,7 @@ A stream from the gateway starts with the order's id; the node looks up that ord
    whose registry could not be reached (one phrase for all three), a registry off the list its owner set, a registry on a
    local address, an image larger than the node allows, no room
    for it, a pull that made no progress within `WINDLET_NODE_MEMBER_PULL_BOUND`, a pull still going at `WINDLET_NODE_MEMBER_PULL_LONGEST`, the engine failed or refused the container, the
-   device not available, the container failed, the node stopped or restarted, its inputs not fetched, its inputs needing more disk than the node has free, the node unable to make its disk, this node not offering the network its placement named, the node unable to open the order's network, this node not landing an order's results as its placement asked, its placement naming a network with no sites or no disk. The engine's words go to the log alone,
+   device not available, the container failed, the node stopped or restarted, its inputs not fetched, its inputs needing more disk than the node has free, no room on the node for its disk, the node unable to make its disk, this node not offering the network its placement named, the node unable to open the order's network, this node not landing an order's results as its placement asked, its placement naming a network with no sites or no disk. The engine's words go to the log alone,
    with the device's id replaced by "the device".
 
 **An order's disk, inputs and output**. A placement that names `disk_bytes` gets a disk of that size, made by
@@ -524,7 +528,7 @@ fills it fills its own disk and never the host's. They share the one size, with 
 largest or when it keeps as many disks as it allows, ends such an order `JobFailed`, "the node could not make the order's disk".
 After `ImagePulled` and before the container starts:
 
-- The disk is made (a stop that comes while it is being made lets the make finish and then removes the disk, so none is orphaned), the room the runtime reports for disks checked first (never the file system under `WINDLET_NODE_MEMBER_DATA`, where the runtime reports one): an order whose `disk_bytes` is more than the room the runtime reads, or
+- The disk is made (a stop that comes while it is being made lets the make finish and then removes the disk, so none is orphaned), the room the runtime reports for disks checked first (never the file system under `WINDLET_NODE_MEMBER_DATA`, where the runtime reports one): an order whose `disk_bytes` is more than the room the runtime reads, with what was left let go of, ends `JobFailed`, "the node has no room for the order's disk"; one
   whose inputs of known size add up to more than `disk_bytes`, ends `JobFailed`, "its inputs need more disk than the node has free".
 - `get-job-inputs` (`order=`) names each input: `key`, `bytes`, `url` and `unpack`; an input in the account's own store names
   `store` (its `url` and `key`) instead of a `url`, and `bytes` only when the door knows its size. The node signs that one GET

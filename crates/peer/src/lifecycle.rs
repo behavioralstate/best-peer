@@ -1678,7 +1678,7 @@ impl Peer {
         let told = self.pulling(em, image);
         let running: windlet_node_runtime::Progress = {
             let told = told.clone();
-            Arc::new(move |pct| told(pct.map(|p| p.min(99))))
+            Arc::new(move |p: windlet_node_runtime::Pull| told(p.pct.map(|p| p.min(99))))
         };
         self.runtime.pull(image, running).await?;
         told(Some(100));
@@ -1690,7 +1690,7 @@ impl Peer {
         self: &Arc<Self>,
         em: &Emitter,
         image: &windlet_node_runtime::ImageRef,
-    ) -> windlet_node_runtime::Progress {
+    ) -> Arc<dyn Fn(Option<u8>) + Send + Sync> {
         let (me, em, image, pace) = (self.clone(), em.clone(), image.0.clone(), Pace::default());
         Arc::new(move |pct| {
             if pace.due(pct) {

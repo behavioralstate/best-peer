@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
 use windlet_node_member::node::{
-    INPUTS_NEED_DISK, INPUTS_NOT_FETCHED, NODE_RESTARTED, NO_DISK, OUTPUT_LARGER, OUTPUT_LATE, OUTPUT_REFUSED,
-    PROBE_DISK,
+    INPUTS_NEED_DISK, INPUTS_NOT_FETCHED, NODE_RESTARTED, NO_DISK, NO_DISK_ROOM, OUTPUT_LARGER, OUTPUT_LATE,
+    OUTPUT_REFUSED, PROBE_DISK,
 };
 use windlet_node_member::Node;
 use windlet_node_runtime::{ContainerId, Network, Runtime};
@@ -639,7 +639,7 @@ async fn inputs_larger_than_the_disk_or_a_disk_larger_than_the_free_room_fail_th
     engine.set_disk_room(DISK - 1);
     let up = Up::over(engine, data_dir(), |_| {}).await;
     up.fake.tell(1, placed_with_disk("order-1", DISK)).await;
-    failed_before_start(&up, "order-1", INPUTS_NEED_DISK).await;
+    failed_before_start(&up, "order-1", NO_DISK_ROOM).await;
     up.stop().await;
 }
 

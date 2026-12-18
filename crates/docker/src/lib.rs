@@ -54,8 +54,8 @@ use tokio::sync::broadcast;
 use windlet_node_disk::kept_free;
 use windlet_node_gpu::DeviceId;
 use windlet_node_runtime::{
-    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
-    RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
+    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, Pull,
+    PullLimits, RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
 };
 
 const LABEL: &str = "windlet-node";
@@ -452,7 +452,7 @@ where
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut unread = false;
     let mut layers = Layers::default();
-    let mut last: Option<u8> = None;
+    let mut last: Option<(u8, u64)> = None;
     loop {
         tokio::select! {
             next = stream.next() => {
@@ -472,10 +472,10 @@ where
                         )));
                     }
                 }
-                let pct = layers.share();
-                if pct.is_some() && pct != last {
-                    last = pct;
-                    progress(pct);
+                let (pct, done) = (layers.share(), layers.downloaded());
+                if let Some(now) = pct.map(|pct| (pct, done)).filter(|now| last != Some(*now)) {
+                    last = Some(now);
+                    progress(Pull { pct, done_bytes: done, total_bytes: layers.downloads() });
                 }
             }
             _ = ticks.tick(), if start.is_some() => {
@@ -586,6 +586,11 @@ impl Layers {
     /// engine already holds says none and counts nothing.
     fn downloads(&self) -> u64 {
         self.of.values().map(|(size, _, _)| (*size).max(0) as u64).sum()
+    }
+
+    /// The bytes downloaded so far, of [`Layers::downloads`].
+    fn downloaded(&self) -> u64 {
+        self.of.values().map(|(_, down, _)| (*down).max(0) as u64).sum()
     }
 
     /// The share done, in percent, once any layer has said its size.
@@ -1343,6 +1348,22 @@ impl Runtime for DockerRuntime {
         .ok()?
     }
 
+    async fn disks_beside_images(&self) -> bool {
+        let Some(disks) = self.disks.clone().filter(|_| self.mounts && self.engine_here) else {
+            return false;
+        };
+        let Some(root) = self.docker.info().await.ok().and_then(|i| i.docker_root_dir) else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || {
+            one_file_system(&disks, std::path::Path::new(&root), || {
+                std::fs::read_to_string("/proc/self/mountinfo")
+            })
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     async fn let_go_of_pulls_given_up(&self) {
         self.pulls.left.store(true, Ordering::SeqCst);
         self.pulls.let_go(&self.docker).await;
@@ -2091,6 +2112,42 @@ fn free_or_why(dir: &std::path::Path) -> std::io::Result<u64> {
 /// it reaches the engines here, the socket the client connects through saying nothing of where the engine is.
 fn engine_is_here(bind_ip: &str) -> bool {
     bind_ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Whether `disks` and the engine's `root` are on one file system, read as `room_at` reads the root: through the mount
+/// that holds it when the root is closed to this peer. False when either cannot be read.
+#[cfg(unix)]
+fn one_file_system(
+    disks: &std::path::Path,
+    root: &std::path::Path,
+    mounts: impl FnOnce() -> std::io::Result<String>,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(disks) = std::fs::metadata(disks) else {
+        return false;
+    };
+    let root = match std::fs::metadata(root) {
+        Ok(root) => root,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let Some(mount) = mounts()
+                .ok()
+                .and_then(|m| mount_holding(&real_as_far_as_reached(root), &m))
+            else {
+                return false;
+            };
+            match std::fs::metadata(mount) {
+                Ok(m) => m,
+                Err(_) => return false,
+            }
+        }
+        Err(_) => return false,
+    };
+    disks.dev() == root.dev()
+}
+
+#[cfg(not(unix))]
+fn one_file_system(_: &std::path::Path, _: &std::path::Path, _: impl FnOnce() -> std::io::Result<String>) -> bool {
+    false
 }
 
 /// The room free on the file system holding `dir`: read at `dir`, or, when a directory above it is closed to this
@@ -3051,6 +3108,22 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn job_disks_and_an_engine_root_are_one_file_system_only_on_one_device_and_never_when_either_is_unread() {
+        let base = std::env::temp_dir().join(format!("windlet-node-beside-{}", std::process::id()));
+        let (disks, root) = (base.join("disks"), base.join("root"));
+        std::fs::create_dir_all(&disks).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let beside = one_file_system(&disks, &root, || Ok(String::new()));
+        let apart = one_file_system(&disks, std::path::Path::new("/proc"), || Ok(String::new()));
+        let missing = one_file_system(&disks, &base.join("gone"), || Ok(String::new()));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert!(beside);
+        assert!(!apart, "/proc is a file system of its own");
+        assert!(!missing);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_room_under_a_directory_closed_to_this_process_is_read_at_the_mount_holding_it_and_none_when_that_is_closed_too(
     ) {
         use std::os::unix::fs::PermissionsExt;
@@ -3350,7 +3423,7 @@ mod tests {
     fn told() -> (Progress, Arc<Mutex<Vec<Option<u8>>>>) {
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
-        (Arc::new(move |p| sink.lock().unwrap().push(p)), told)
+        (Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)), told)
     }
 
     #[tokio::test(start_paused = true)]

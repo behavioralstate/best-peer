@@ -1270,7 +1270,7 @@ impl windlet_node_runtime::Runtime for Wrapped {
         if let Some((every, steps)) = trickle {
             for step in 1..=steps {
                 tokio::time::sleep(every).await;
-                progress(Some(step));
+                progress(windlet_node_runtime::Pull::share(Some(step)));
             }
         }
         let pulled = self.inner.pull_bounded_with(image, progress, limits, credential).await;

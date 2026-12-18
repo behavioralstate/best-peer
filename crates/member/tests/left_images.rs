@@ -221,6 +221,50 @@ async fn an_image_the_host_held_before_is_never_left_nor_removed() {
 }
 
 #[tokio::test]
+async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_and_not_after() {
+    let engine = Arc::new(plenty());
+    engine.sized(ImageRef(TRAIN.into()), 8000);
+    let midway = engine.hold_pulls_midway();
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
+
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    let pulling = || {
+        up.fake
+            .received("ReportReadings")
+            .iter()
+            .rev()
+            .find_map(|r| r.data()["Pulling"].as_array().cloned())
+    };
+    assert!(eventually(|| pulling().is_some()).await);
+    let told = pulling().unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["Order"], "order-1");
+    assert_eq!(told[0]["TotalBytes"], 8000);
+    assert_eq!(told[0]["Bytes"], 4000, "half way, as the engine said it");
+    assert!(
+        told[0]["BytesPerSecond"].as_u64().is_some_and(|r| r > 0 && r <= 4000),
+        "{told:?}"
+    );
+    assert!(!told[0].to_string().contains("train"), "the order, never its image");
+
+    midway.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    let reported = up.fake.received("ReportReadings").len();
+    assert!(eventually(|| up.fake.received("ReportReadings").len() > reported + 1).await);
+    let last = up.fake.received("ReportReadings").last().unwrap().data().clone();
+    assert!(last.get("Pulling").is_none(), "{last}");
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_is_counted_free() {
     let data = data_dir();
     let engine = Arc::new(plenty());
@@ -516,6 +560,38 @@ async fn what_was_left_counts_as_room_only_while_no_order_runs_whose_image_could
     engine.exit(&running[0], 0, "").unwrap();
     up.until_told("order-2", "JobFinished").await;
     assert!(eventually(|| up.read("FreeDiskBytes") == Some(100u64 << 30)).await);
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn where_disks_and_images_share_a_file_system_what_was_left_is_the_images_room_and_never_counted_free_disk() {
+    let engine = Arc::new(plenty());
+    engine.set_disk_room(100 << 30);
+    engine.disks_beside_images(true);
+    let gate = engine.hold_pulls();
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    assert!(eventually(|| engine.pulled().len() == 1).await);
+    engine.set_disk_room(95 << 30);
+    gate.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    let running = engine.running().await.unwrap();
+    engine.exit(&running[0], 0, "").unwrap();
+    up.until_told("order-1", "JobFinished").await;
+    assert!(eventually(|| up.read("FreeDiskBytes") == Some(95u64 << 30)).await);
+    assert!(
+        !eventually_for(std::time::Duration::from_secs(3), || up.read("FreeDiskBytes")
+            == Some(100u64 << 30))
+        .await
+    );
     up.stop().await;
 }
 

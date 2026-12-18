@@ -326,9 +326,26 @@ impl PullLimits {
     }
 }
 
-/// What a long call tells while it runs: progress in percent, where the engine says. Called in order, before the
-/// call returns, so the caller tells each step as a fact before the outcome.
-pub type Progress = Arc<dyn Fn(Option<u8>) + Send + Sync>;
+/// What a long call tells while it runs: progress in percent, where the engine says, and the bytes it downloaded of
+/// those it said it downloads. Called in order, before the call returns, so the caller tells each step as a fact
+/// before the outcome.
+pub type Progress = Arc<dyn Fn(Pull) + Send + Sync>;
+
+/// One step of a pull: its share done in percent once any layer said its size, and its download so far: `done_bytes`
+/// of `total_bytes`, the layers' sizes as far as the engine has said them, both 0 where it says none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pull {
+    pub pct: Option<u8>,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+}
+
+impl Pull {
+    /// A step that says its share alone.
+    pub fn share(pct: Option<u8>) -> Self {
+        Self { pct, ..Self::default() }
+    }
+}
 
 /// Every fact the engine tells on its own, after a call returned. The door turns these into BEST events on its
 /// stream, correlated to the command that started the container.
@@ -546,6 +563,11 @@ pub trait Runtime: Send + Sync {
     async fn image_room(&self) -> Option<u64> {
         None
     }
+    /// Whether the disks it makes for jobs are on the file system where its engine keeps images, so an order's pull
+    /// takes room its disk would have had; false when it makes none, or cannot tell.
+    async fn disks_beside_images(&self) -> bool {
+        false
+    }
     /// Asks the engine to let go of what pulls given up left on its disk, so the room they hold comes back. A pull
     /// under way keeps its bytes: the runtime asks once it has ended. A runtime that leaves nothing has nothing to do.
     async fn let_go_of_pulls_given_up(&self) {}
@@ -702,6 +724,7 @@ pub struct Fake {
     tx: broadcast::Sender<Event>,
     /// When set, a pull waits for a permit: a test holds a workload between its pull and its start.
     gate: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
+    midway: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
     /// What the engine says when it refuses to start a container, when a test says it does.
     refusal: Mutex<Option<String>>,
     /// What the engine says when it fails to stop a container, while a test says it does.
@@ -720,6 +743,8 @@ pub struct Fake {
     broken_disk: Mutex<Option<String>>,
     /// Whether its room can be read now: not, as a file system that does not answer.
     room_unread: Mutex<bool>,
+    /// Whether its jobs' disks and its images share one file system.
+    beside_images: Mutex<bool>,
     /// Whether it makes no disk, as an engine whose peer cannot mount one.
     no_disks: Mutex<bool>,
     /// Whether what a job wrote under `out/` is kept from the peer until it is released, as an engine with its users
@@ -784,6 +809,7 @@ impl Fake {
             next: Mutex::new(0),
             tx,
             gate: Mutex::new(None),
+            midway: Mutex::new(None),
             refusal: Mutex::new(None),
             stop_refusal: Mutex::new(None),
             isolation: Isolation::Container,
@@ -793,6 +819,7 @@ impl Fake {
             broken_disk: Mutex::new(None),
             processes: Mutex::new(Some(Vec::new())),
             room_unread: Mutex::new(false),
+            beside_images: Mutex::new(false),
             no_disks: Mutex::new(false),
             holds_outputs: Mutex::new(false),
             released: Mutex::new(Vec::new()),
@@ -882,6 +909,11 @@ impl Fake {
         *self.room_unread.lock().unwrap() = unread;
     }
 
+    /// From now on its jobs' disks and its images share one file system, or do not.
+    pub fn disks_beside_images(&self, beside: bool) {
+        *self.beside_images.lock().unwrap() = beside;
+    }
+
     /// From now on it makes no disk, as a peer that cannot mount one, or does again.
     pub fn makes_no_disks(&self, none: bool) {
         *self.no_disks.lock().unwrap() = none;
@@ -938,6 +970,13 @@ impl Fake {
     pub fn with_isolation(mut self, isolation: Isolation) -> Self {
         self.isolation = isolation;
         self
+    }
+
+    /// Holds every pull from now on after its first step, until the gate answered gives it a permit: a pull under way.
+    pub fn hold_pulls_midway(&self) -> std::sync::Arc<tokio::sync::Semaphore> {
+        let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        *self.midway.lock().unwrap() = Some(gate.clone());
+        gate
     }
 
     /// Holds every pull from now on until the gate answered gives it a permit (`add_permits`).
@@ -1266,7 +1305,18 @@ impl Runtime for Fake {
         // the reading at its end, once the image is made.
         let steps = self.steps.len() as u64;
         for (i, &step) in self.steps.iter().enumerate() {
-            progress(step);
+            let total = downloads.unwrap_or(0);
+            progress(Pull {
+                pct: step,
+                done_bytes: total * u64::from(step.unwrap_or(0).min(100)) / 100,
+                total_bytes: total,
+            });
+            let midway = self.midway.lock().unwrap().clone();
+            if let Some(midway) = midway.filter(|_| i == 0) {
+                if let Ok(permit) = midway.acquire().await {
+                    permit.forget();
+                }
+            }
             if let (Some(start), Some(unpacked)) = (start, unpacked) {
                 let now = start.saturating_sub(unpacked * (i as u64 + 1) / steps.max(1));
                 *self.image_room.lock().unwrap() = Some(now);
@@ -1371,6 +1421,10 @@ impl Runtime for Fake {
 
     async fn image_room(&self) -> Option<u64> {
         *self.image_room.lock().unwrap()
+    }
+
+    async fn disks_beside_images(&self) -> bool {
+        *self.beside_images.lock().unwrap()
     }
 
     async fn start(&self, spec: Spec) -> Result<Started, RuntimeError> {
@@ -1930,7 +1984,7 @@ mod tests {
         rt.registry_has(image.clone());
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
-        rt.pull(&image, Arc::new(move |pct| sink.lock().unwrap().push(pct)))
+        rt.pull(&image, Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)))
             .await
             .unwrap();
         assert_eq!(
@@ -2106,7 +2160,11 @@ mod tests {
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
         let err = rt
-            .pull_bounded(&image, Arc::new(move |p| sink.lock().unwrap().push(p)), most(25 << 30))
+            .pull_bounded(
+                &image,
+                Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)),
+                most(25 << 30),
+            )
             .await
             .unwrap_err();
         assert!(

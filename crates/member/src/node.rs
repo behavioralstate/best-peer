@@ -12,8 +12,8 @@ use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinSet;
 use windlet_node_gpu::{DeviceId, Gpu, Host, Usage};
 use windlet_node_runtime::{
-    Confinement, ContainerId, Event, ImageRef, Isolation, Mount, Network, Progress, PullLimits, RegistryToken, Runtime,
-    RuntimeError, Spec,
+    Confinement, ContainerId, Event, ImageRef, Isolation, Mount, Network, Progress, Pull, PullLimits, RegistryToken,
+    Runtime, RuntimeError, Spec,
 };
 
 use crate::busy::{self, Watch};
@@ -61,6 +61,7 @@ pub const REGISTRY_LOCAL: &str =
     "its image's registry is on a loopback, private or link-local address, which the node never pulls from";
 pub const INPUTS_NOT_FETCHED: &str = "its inputs were not fetched";
 pub const INPUTS_NEED_DISK: &str = "its inputs need more disk than the node has free";
+pub const NO_DISK_ROOM: &str = "the node has no room for the order's disk";
 pub const NO_DISK: &str = "the node could not make the order's disk";
 pub const DISK_DIRS: [&str; 4] = ["in", "out", "work", "land"];
 pub const PROBE_DISK: &str = "windlet-node-member-probe";
@@ -361,6 +362,25 @@ struct Fetching {
     all: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
 }
 
+/// An order's image being pulled, as the engine says it: the bytes downloaded of those its layers said, since `began`.
+struct PullAt {
+    done: AtomicU64,
+    total: AtomicU64,
+    began: std::time::Instant,
+}
+
+/// While held, its order's pull is told with the node's readings; dropped when the pull ends, however it ends.
+struct Pulling {
+    order: String,
+    all: Arc<Mutex<HashMap<String, Arc<PullAt>>>>,
+}
+
+impl Drop for Pulling {
+    fn drop(&mut self) {
+        self.all.lock().unwrap().remove(&self.order);
+    }
+}
+
 impl Drop for Fetching {
     fn drop(&mut self) {
         self.all.lock().unwrap().remove(&self.order);
@@ -447,6 +467,7 @@ pub struct Node {
     held_disks: Arc<Mutex<HashMap<String, u64>>>,
     room_misses: Mutex<(u32, std::time::Instant)>,
     fetching: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
+    pulling: Arc<Mutex<HashMap<String, Arc<PullAt>>>>,
     link: Mutex<crate::speed::Link>,
     upgrades: Option<Upgrades>,
     upgrading: Mutex<Upgrading>,
@@ -564,6 +585,7 @@ impl Node {
             held_disks,
             room_misses: Mutex::new((0, std::time::Instant::now())),
             fetching: Arc::new(Mutex::new(HashMap::new())),
+            pulling: Arc::new(Mutex::new(HashMap::new())),
             link: Mutex::new(crate::speed::Link { link_mbps }),
             upgrades,
             upgrading: Mutex::new(Upgrading::default()),
@@ -1346,7 +1368,11 @@ impl Node {
             return Some(0);
         }
         let (runtime, data) = (self.runtime.clone(), self.settings.data.clone());
-        let held: u64 = self.held_disks.lock().unwrap().values().sum::<u64>() + self.left_room(|i| i.disk_bytes);
+        let beside = tokio::time::timeout(self.tuning.call_bound, self.runtime.disks_beside_images())
+            .await
+            .unwrap_or(true);
+        let left = if beside { 0 } else { self.left_room(|i| i.disk_bytes) };
+        let held: u64 = self.held_disks.lock().unwrap().values().sum::<u64>() + left;
         let read = tokio::time::timeout(
             self.tuning.call_bound,
             tokio::task::spawn_blocking(move || match runtime.disk_room() {
@@ -1457,6 +1483,7 @@ impl Node {
         };
         let job_port = self.tunnel.lock().unwrap().as_ref().is_some_and(Holding::is_up);
         let fetching = self.inputs_being_fetched();
+        let pulling = self.images_being_pulled();
         let settings_told = {
             let following = self.following.lock().unwrap();
             settable::report(&self.settings, &following.refused, following.accepted.is_some())
@@ -1481,6 +1508,7 @@ impl Node {
                     draining,
                     failed_build: failed_build.as_deref(),
                     fetching: &fetching,
+                    pulling: &pulling,
                     settings: Some(&settings_told),
                 },
                 &self.link(),
@@ -2292,6 +2320,28 @@ impl Node {
         told
     }
 
+    /// Each order's image being pulled: its bytes downloaded of those its layers said so far, and its rate since the pull
+    /// began, for the platform to tell its account live (Windlet.Ui#36).
+    fn images_being_pulled(&self) -> Vec<Value> {
+        let all = self.pulling.lock().unwrap();
+        let mut told: Vec<Value> = all
+            .iter()
+            .filter(|(_, at)| at.total.load(Ordering::Relaxed) > 0)
+            .map(|(order, at)| {
+                let done = at.done.load(Ordering::Relaxed);
+                let seconds = at.began.elapsed().as_secs_f64().max(1.0);
+                json!({
+                    "Order": order,
+                    "Bytes": done,
+                    "TotalBytes": at.total.load(Ordering::Relaxed),
+                    "BytesPerSecond": (done as f64 / seconds) as u64,
+                })
+            })
+            .collect();
+        told.sort_by(|a, b| a["Order"].as_str().cmp(&b["Order"].as_str()));
+        told
+    }
+
     async fn prepare(self: &Arc<Self>, order: &Order, bytes: u64) -> Result<Vec<Mount>, Cow<'static, str>> {
         if !self.makes_disks() {
             tracing::warn!(order = %order.id, "this node makes no disk for an order: the order is not run");
@@ -2316,7 +2366,7 @@ impl Node {
         while let Some(free) = self.disk_room_now().await.filter(|free| bytes > *free) {
             if !self.let_go_of_oldest(u64::MAX).await {
                 tracing::warn!(order = %order.id, free_bytes = free, disk_bytes = bytes, "the node has less free than the order's disk");
-                return Err(INPUTS_NEED_DISK.into());
+                return Err(NO_DISK_ROOM.into());
             }
         }
         let held = self.disk_lock(&order.id).lock_owned().await;
@@ -3305,11 +3355,23 @@ impl Node {
         self.room_for(order).await?;
         tracing::info!(order = %order.id, image = ?order.image, "pulling the order's image by its digest");
         let moved = Arc::new(std::sync::Mutex::new(tokio::time::Instant::now()));
+        let at = Arc::new(PullAt {
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            began: std::time::Instant::now(),
+        });
+        self.pulling.lock().unwrap().insert(order.id.clone(), at.clone());
+        let _pulling = Pulling {
+            order: order.id.clone(),
+            all: self.pulling.clone(),
+        };
         let running: Progress = {
             let (told, moved) = (told.clone(), moved.clone());
-            Arc::new(move |pct| {
+            Arc::new(move |p: Pull| {
                 *moved.lock().unwrap() = tokio::time::Instant::now();
-                told(pct.map(|p| p.min(99)))
+                at.done.store(p.done_bytes, Ordering::Relaxed);
+                at.total.store(p.total_bytes, Ordering::Relaxed);
+                told(p.pct.map(|p| p.min(99)))
             })
         };
         let limits = PullLimits {
