@@ -225,15 +225,23 @@ async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_a
     let engine = Arc::new(plenty());
     engine.sized(ImageRef(TRAIN.into()), 8000);
     let midway = engine.hold_pulls_midway();
-    let up = Up::start(engine.clone(), card(), &[("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1")]).await;
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
 
     up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
     let pulling = || {
         up.fake
             .received("ReportReadings")
             .iter()
-            .filter_map(|r| r.data()["Pulling"].as_array().cloned())
-            .last()
+            .rev()
+            .find_map(|r| r.data()["Pulling"].as_array().cloned())
     };
     assert!(eventually(|| pulling().is_some()).await);
     let told = pulling().unwrap();
