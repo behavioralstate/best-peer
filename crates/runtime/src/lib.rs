@@ -326,9 +326,26 @@ impl PullLimits {
     }
 }
 
-/// What a long call tells while it runs: progress in percent, where the engine says. Called in order, before the
-/// call returns, so the caller tells each step as a fact before the outcome.
-pub type Progress = Arc<dyn Fn(Option<u8>) + Send + Sync>;
+/// What a long call tells while it runs: progress in percent, where the engine says, and the bytes it downloaded of
+/// those it said it downloads. Called in order, before the call returns, so the caller tells each step as a fact
+/// before the outcome.
+pub type Progress = Arc<dyn Fn(Pull) + Send + Sync>;
+
+/// One step of a pull: its share done in percent once any layer said its size, and its download so far: `done_bytes`
+/// of `total_bytes`, the layers' sizes as far as the engine has said them, both 0 where it says none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pull {
+    pub pct: Option<u8>,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+}
+
+impl Pull {
+    /// A step that says its share alone.
+    pub fn share(pct: Option<u8>) -> Self {
+        Self { pct, ..Self::default() }
+    }
+}
 
 /// Every fact the engine tells on its own, after a call returned. The door turns these into BEST events on its
 /// stream, correlated to the command that started the container.
@@ -702,6 +719,7 @@ pub struct Fake {
     tx: broadcast::Sender<Event>,
     /// When set, a pull waits for a permit: a test holds a workload between its pull and its start.
     gate: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
+    midway: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
     /// What the engine says when it refuses to start a container, when a test says it does.
     refusal: Mutex<Option<String>>,
     /// What the engine says when it fails to stop a container, while a test says it does.
@@ -784,6 +802,7 @@ impl Fake {
             next: Mutex::new(0),
             tx,
             gate: Mutex::new(None),
+            midway: Mutex::new(None),
             refusal: Mutex::new(None),
             stop_refusal: Mutex::new(None),
             isolation: Isolation::Container,
@@ -938,6 +957,13 @@ impl Fake {
     pub fn with_isolation(mut self, isolation: Isolation) -> Self {
         self.isolation = isolation;
         self
+    }
+
+    /// Holds every pull from now on after its first step, until the gate answered gives it a permit: a pull under way.
+    pub fn hold_pulls_midway(&self) -> std::sync::Arc<tokio::sync::Semaphore> {
+        let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        *self.midway.lock().unwrap() = Some(gate.clone());
+        gate
     }
 
     /// Holds every pull from now on until the gate answered gives it a permit (`add_permits`).
@@ -1266,7 +1292,18 @@ impl Runtime for Fake {
         // the reading at its end, once the image is made.
         let steps = self.steps.len() as u64;
         for (i, &step) in self.steps.iter().enumerate() {
-            progress(step);
+            let total = downloads.unwrap_or(0);
+            progress(Pull {
+                pct: step,
+                done_bytes: total * u64::from(step.unwrap_or(0).min(100)) / 100,
+                total_bytes: total,
+            });
+            let midway = self.midway.lock().unwrap().clone();
+            if let Some(midway) = midway.filter(|_| i == 0) {
+                if let Ok(permit) = midway.acquire().await {
+                    permit.forget();
+                }
+            }
             if let (Some(start), Some(unpacked)) = (start, unpacked) {
                 let now = start.saturating_sub(unpacked * (i as u64 + 1) / steps.max(1));
                 *self.image_room.lock().unwrap() = Some(now);
@@ -1930,7 +1967,7 @@ mod tests {
         rt.registry_has(image.clone());
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
-        rt.pull(&image, Arc::new(move |pct| sink.lock().unwrap().push(pct)))
+        rt.pull(&image, Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)))
             .await
             .unwrap();
         assert_eq!(
@@ -2106,7 +2143,11 @@ mod tests {
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
         let err = rt
-            .pull_bounded(&image, Arc::new(move |p| sink.lock().unwrap().push(p)), most(25 << 30))
+            .pull_bounded(
+                &image,
+                Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)),
+                most(25 << 30),
+            )
             .await
             .unwrap_err();
         assert!(

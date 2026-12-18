@@ -12,8 +12,8 @@ use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinSet;
 use windlet_node_gpu::{DeviceId, Gpu, Host, Usage};
 use windlet_node_runtime::{
-    Confinement, ContainerId, Event, ImageRef, Isolation, Mount, Network, Progress, PullLimits, RegistryToken, Runtime,
-    RuntimeError, Spec,
+    Confinement, ContainerId, Event, ImageRef, Isolation, Mount, Network, Progress, Pull, PullLimits, RegistryToken,
+    Runtime, RuntimeError, Spec,
 };
 
 use crate::busy::{self, Watch};
@@ -361,6 +361,25 @@ struct Fetching {
     all: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
 }
 
+/// An order's image being pulled, as the engine says it: the bytes downloaded of those its layers said, since `began`.
+struct PullAt {
+    done: AtomicU64,
+    total: AtomicU64,
+    began: std::time::Instant,
+}
+
+/// While held, its order's pull is told with the node's readings; dropped when the pull ends, however it ends.
+struct Pulling {
+    order: String,
+    all: Arc<Mutex<HashMap<String, Arc<PullAt>>>>,
+}
+
+impl Drop for Pulling {
+    fn drop(&mut self) {
+        self.all.lock().unwrap().remove(&self.order);
+    }
+}
+
 impl Drop for Fetching {
     fn drop(&mut self) {
         self.all.lock().unwrap().remove(&self.order);
@@ -447,6 +466,7 @@ pub struct Node {
     held_disks: Arc<Mutex<HashMap<String, u64>>>,
     room_misses: Mutex<(u32, std::time::Instant)>,
     fetching: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
+    pulling: Arc<Mutex<HashMap<String, Arc<PullAt>>>>,
     link: Mutex<crate::speed::Link>,
     upgrades: Option<Upgrades>,
     upgrading: Mutex<Upgrading>,
@@ -564,6 +584,7 @@ impl Node {
             held_disks,
             room_misses: Mutex::new((0, std::time::Instant::now())),
             fetching: Arc::new(Mutex::new(HashMap::new())),
+            pulling: Arc::new(Mutex::new(HashMap::new())),
             link: Mutex::new(crate::speed::Link { link_mbps }),
             upgrades,
             upgrading: Mutex::new(Upgrading::default()),
@@ -1457,6 +1478,7 @@ impl Node {
         };
         let job_port = self.tunnel.lock().unwrap().as_ref().is_some_and(Holding::is_up);
         let fetching = self.inputs_being_fetched();
+        let pulling = self.images_being_pulled();
         let settings_told = {
             let following = self.following.lock().unwrap();
             settable::report(&self.settings, &following.refused, following.accepted.is_some())
@@ -1481,6 +1503,7 @@ impl Node {
                     draining,
                     failed_build: failed_build.as_deref(),
                     fetching: &fetching,
+                    pulling: &pulling,
                     settings: Some(&settings_told),
                 },
                 &self.link(),
@@ -2285,6 +2308,28 @@ impl Node {
                     "ObjectsFetched": at.fetched.load(Ordering::Relaxed),
                     "Bytes": at.bytes.load(Ordering::Relaxed),
                     "TotalBytes": at.total,
+                })
+            })
+            .collect();
+        told.sort_by(|a, b| a["Order"].as_str().cmp(&b["Order"].as_str()));
+        told
+    }
+
+    /// Each order's image being pulled: its bytes downloaded of those its layers said so far, and its rate since the pull
+    /// began, for the platform to tell its account live (Windlet.Ui#36).
+    fn images_being_pulled(&self) -> Vec<Value> {
+        let all = self.pulling.lock().unwrap();
+        let mut told: Vec<Value> = all
+            .iter()
+            .filter(|(_, at)| at.total.load(Ordering::Relaxed) > 0)
+            .map(|(order, at)| {
+                let done = at.done.load(Ordering::Relaxed);
+                let seconds = at.began.elapsed().as_secs_f64().max(1.0);
+                json!({
+                    "Order": order,
+                    "Bytes": done,
+                    "TotalBytes": at.total.load(Ordering::Relaxed),
+                    "BytesPerSecond": (done as f64 / seconds) as u64,
                 })
             })
             .collect();
@@ -3305,11 +3350,23 @@ impl Node {
         self.room_for(order).await?;
         tracing::info!(order = %order.id, image = ?order.image, "pulling the order's image by its digest");
         let moved = Arc::new(std::sync::Mutex::new(tokio::time::Instant::now()));
+        let at = Arc::new(PullAt {
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            began: std::time::Instant::now(),
+        });
+        self.pulling.lock().unwrap().insert(order.id.clone(), at.clone());
+        let _pulling = Pulling {
+            order: order.id.clone(),
+            all: self.pulling.clone(),
+        };
         let running: Progress = {
             let (told, moved) = (told.clone(), moved.clone());
-            Arc::new(move |pct| {
+            Arc::new(move |p: Pull| {
                 *moved.lock().unwrap() = tokio::time::Instant::now();
-                told(pct.map(|p| p.min(99)))
+                at.done.store(p.done_bytes, Ordering::Relaxed);
+                at.total.store(p.total_bytes, Ordering::Relaxed);
+                told(p.pct.map(|p| p.min(99)))
             })
         };
         let limits = PullLimits {

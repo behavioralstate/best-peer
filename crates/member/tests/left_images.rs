@@ -221,6 +221,42 @@ async fn an_image_the_host_held_before_is_never_left_nor_removed() {
 }
 
 #[tokio::test]
+async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_and_not_after() {
+    let engine = Arc::new(plenty());
+    engine.sized(ImageRef(TRAIN.into()), 8000);
+    let midway = engine.hold_pulls_midway();
+    let up = Up::start(engine.clone(), card(), &[("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1")]).await;
+
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    let pulling = || {
+        up.fake
+            .received("ReportReadings")
+            .iter()
+            .filter_map(|r| r.data()["Pulling"].as_array().cloned())
+            .last()
+    };
+    assert!(eventually(|| pulling().is_some()).await);
+    let told = pulling().unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["Order"], "order-1");
+    assert_eq!(told[0]["TotalBytes"], 8000);
+    assert_eq!(told[0]["Bytes"], 4000, "half way, as the engine said it");
+    assert!(
+        told[0]["BytesPerSecond"].as_u64().is_some_and(|r| r > 0 && r <= 4000),
+        "{told:?}"
+    );
+    assert!(!told[0].to_string().contains("train"), "the order, never its image");
+
+    midway.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    let reported = up.fake.received("ReportReadings").len();
+    assert!(eventually(|| up.fake.received("ReportReadings").len() > reported + 1).await);
+    let last = up.fake.received("ReportReadings").last().unwrap().data().clone();
+    assert!(last.get("Pulling").is_none(), "{last}");
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn what_was_left_outlasts_a_restart_and_its_room_as_read_across_its_pull_is_counted_free() {
     let data = data_dir();
     let engine = Arc::new(plenty());

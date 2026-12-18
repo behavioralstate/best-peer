@@ -54,8 +54,8 @@ use tokio::sync::broadcast;
 use windlet_node_disk::kept_free;
 use windlet_node_gpu::DeviceId;
 use windlet_node_runtime::{
-    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, PullLimits,
-    RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
+    Confinement, ContainerId, Event, Following, ImageRef, Isolation, Network, Output, Progress, Published, Pull,
+    PullLimits, RegistryToken, Runtime, RuntimeError, Spec, Started, Written,
 };
 
 const LABEL: &str = "windlet-node";
@@ -475,7 +475,7 @@ where
                 let pct = layers.share();
                 if pct.is_some() && pct != last {
                     last = pct;
-                    progress(pct);
+                    progress(Pull { pct, done_bytes: layers.downloaded(), total_bytes: layers.downloads() });
                 }
             }
             _ = ticks.tick(), if start.is_some() => {
@@ -586,6 +586,11 @@ impl Layers {
     /// engine already holds says none and counts nothing.
     fn downloads(&self) -> u64 {
         self.of.values().map(|(size, _, _)| (*size).max(0) as u64).sum()
+    }
+
+    /// The bytes downloaded so far, of [`Layers::downloads`].
+    fn downloaded(&self) -> u64 {
+        self.of.values().map(|(_, down, _)| (*down).max(0) as u64).sum()
     }
 
     /// The share done, in percent, once any layer has said its size.
@@ -3350,7 +3355,7 @@ mod tests {
     fn told() -> (Progress, Arc<Mutex<Vec<Option<u8>>>>) {
         let told = Arc::new(Mutex::new(Vec::new()));
         let sink = told.clone();
-        (Arc::new(move |p| sink.lock().unwrap().push(p)), told)
+        (Arc::new(move |p: Pull| sink.lock().unwrap().push(p.pct)), told)
     }
 
     #[tokio::test(start_paused = true)]
