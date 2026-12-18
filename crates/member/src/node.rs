@@ -1380,7 +1380,7 @@ impl Node {
             self.tuning.call_bound,
             tokio::task::spawn_blocking(move || match runtime.disk_room() {
                 Some((room, _)) => Some(room.saturating_sub(slack).saturating_add(held)),
-                None => crate::disk::free_under(&data),
+                None => crate::disk::free_under(&data).map(|free| free.saturating_sub(slack)),
             }),
         )
         .await;

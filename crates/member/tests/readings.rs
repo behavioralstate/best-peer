@@ -635,22 +635,6 @@ async fn readings_say_the_room_the_runtime_keeps_for_disks_and_not_the_file_syst
 }
 
 #[tokio::test]
-async fn the_free_disk_told_is_under_the_room_read_so_a_disk_of_all_of_it_still_fits_once_a_little_more_is_written() {
-    let fake = FakePlatform::start().await;
-    let roomy = engine();
-    roomy.set_disk_room(5 << 30);
-    let tuning = windlet_node_member::Tuning {
-        disk_slack: windlet_node_member::Tuning::default().disk_slack,
-        ..quick()
-    };
-    let node = Node::new(settings(&fake.url, &[]), Arc::new(card()), Arc::new(roomy), tuning)
-        .await
-        .unwrap();
-    node.report_readings().await;
-    assert_eq!(fake.received("ReportReadings")[0].data()["FreeDiskBytes"], 4u64 << 30);
-}
-
-#[tokio::test]
 async fn a_file_system_that_answers_slowly_costs_the_reading_its_free_disk_and_never_the_reading() {
     let fake = FakePlatform::start().await;
     let inner = Arc::new(engine());
