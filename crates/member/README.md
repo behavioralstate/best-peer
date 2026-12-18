@@ -476,12 +476,14 @@ and only registries the host owner trusts belong on the list.
    and the reason of a name that does not exist, with no pull and the same facts, so an order learns nothing of
    those. When the engine already holds that digest under that repository, nothing is pulled, and an order whose image unpacks
    to more than `WINDLET_NODE_MEMBER_IMAGE_BOUND` is told `JobFailed` as a pulled one is, the image left as it was; otherwise the digest is
-   pulled, which makes no tag. `ImagePulling` follows with `progress_pct` as the engine reports it (by steps of ten,
-   at least every five seconds, 100 once the image is there: at once when nothing is pulled), then `ImagePulled`, and
-   while the pull goes each `report-readings` names the order in `Pulling` (`Order`, `Bytes` and `TotalBytes` of its
-   layers' download as the engine reports them, and `BytesPerSecond`, the bytes over the time since the pull began;
-   `Bytes` reaches `TotalBytes` once the download is done while the engine still unpacks), told on the account's stream
-   as `PullProgress`, never kept, and
+   pulled, which makes no tag. `ImagePulling` is told once, as the pull begins (at once when nothing is pulled), then `ImagePulled`
+   once the image is there, and how far the pull is goes with the readings alone: while it goes each `report-readings`
+   names the order in `Pulling` (`Order`, `Phase`, `downloading` or `unpacking` once every layer is downloaded, `Bytes`
+   and `TotalBytes` of its layers' download as the engine reports them, `TotalFinal` once every layer listed has said its
+   size, `ProgressPct` of the download and the unpacking, 99 at most, and `BytesPerSecond` since the last reading, null
+   while it unpacks), told on the account's stream as `PullProgress`, never kept. From there until the job starts, its
+   inputs' fetch aside, each names it in `Starting` (`Order`, `Step`: `disk`, `network` or `container`, and the step's
+   `Seconds`), told as `JobStarting` the same way, and
    the container runs that digest; the facts name the image as the order did. What an order can learn from them, and
    from how long they take, is only whether the machine it was placed on, which it is not told of, already held a public image at the registry's current digest, an earlier order's included, and never whose. An order never makes, moves or removes a
    tag on the host: a tag the owner holds at an older image stays on it, and a tag the owner pulls while an order

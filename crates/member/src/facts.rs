@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
@@ -160,47 +160,6 @@ async fn send_forever(
     }
 }
 
-pub struct Pace {
-    inner: Mutex<(Option<u8>, Option<Instant>)>,
-}
-
-impl Pace {
-    pub const STEP: u8 = 10;
-    pub const AT_LEAST_EVERY: Duration = Duration::from_secs(5);
-
-    pub fn due(&self, pct: Option<u8>) -> bool {
-        self.due_at(pct, Instant::now())
-    }
-
-    pub fn due_at(&self, pct: Option<u8>, now: Instant) -> bool {
-        let mut p = self.inner.lock().unwrap();
-        let (value, at) = *p;
-        let overdue = at.is_none_or(|at| now.duration_since(at) >= Self::AT_LEAST_EVERY);
-        let due = match (value, pct) {
-            (_, None) => overdue,
-            (None, Some(_)) => true,
-            (Some(told), Some(v)) => {
-                v != told && (v == 100 || v < told || v >= told.saturating_add(Self::STEP) || overdue)
-            }
-        };
-        if due {
-            p.1 = Some(now);
-            if pct.is_some() {
-                p.0 = pct;
-            }
-        }
-        due
-    }
-}
-
-impl Default for Pace {
-    fn default() -> Self {
-        Self {
-            inner: Mutex::new((None, None)),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,25 +181,5 @@ mod tests {
         assert!(f["time"].as_str().unwrap().ends_with('Z'));
         let again = fact("windlet-node-member/lab-a", "JobFinished", "order-1", json!({}));
         assert_ne!(f["id"], again["id"], "each fact has its own id");
-    }
-
-    #[test]
-    fn progress_is_told_by_steps_of_ten_at_its_end_and_at_least_every_few_seconds() {
-        let pace = Pace::default();
-        let t0 = Instant::now();
-        assert!(pace.due_at(Some(0), t0));
-        assert!(!pace.due_at(Some(4), t0));
-        assert!(pace.due_at(Some(10), t0));
-        assert!(!pace.due_at(Some(15), t0));
-        assert!(
-            pace.due_at(Some(16), t0 + Duration::from_secs(5)),
-            "a slow pull is seen to move"
-        );
-        assert!(
-            pace.due_at(Some(3), t0 + Duration::from_secs(5)),
-            "a share that falls back is told"
-        );
-        assert!(pace.due_at(Some(100), t0 + Duration::from_secs(5)));
-        assert!(!pace.due_at(Some(100), t0 + Duration::from_secs(5)));
     }
 }

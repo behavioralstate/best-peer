@@ -148,12 +148,11 @@ async fn a_placement_runs_through_pulling_pulled_started_and_finished_with_the_f
     );
 
     let types = up.types_of("order-1");
-    let pulled = types.iter().position(|t| t == "ImagePulled").unwrap();
-    assert!(
-        types[..pulled].iter().all(|t| t == "ImagePulling") && pulled > 0,
-        "{types:?}"
+    assert_eq!(
+        types,
+        ["ImagePulling", "ImagePulled", "JobStarted", "JobFinished"],
+        "a pull is one fact at its start and one at its end: how far it is goes with the readings"
     );
-    assert_eq!(types[pulled..], ["ImagePulled", "JobStarted", "JobFinished"]);
     for f in up.of("order-1") {
         assert_eq!(f["specversion"], "1.0");
         assert_eq!(f["source"], "windlet-node-member/lab-a");
@@ -168,8 +167,8 @@ async fn a_placement_runs_through_pulling_pulled_started_and_finished_with_the_f
         .into_iter()
         .filter(|f| f["type"] == "ImagePulling")
         .collect();
-    assert_eq!(pulling.last().unwrap()["data"]["progress_pct"], 100);
-    assert!(pulling.iter().all(|f| f["data"]["image"] == "ghcr.io/example/train:1"));
+    assert_eq!(pulling[0]["data"]["image"], "ghcr.io/example/train:1");
+    assert!(pulling[0]["data"].get("progress_pct").is_none());
     for r in up.fake.received("ReportFacts") {
         assert_eq!(r.key.as_deref(), Some(KEY));
         assert_eq!(r.data()["Node"], NODE);

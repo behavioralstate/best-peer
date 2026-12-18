@@ -17,7 +17,7 @@ use windlet_node_runtime::{
 };
 
 use crate::busy::{self, Watch};
-use crate::facts::{fact, Outbox, Pace, Settled};
+use crate::facts::{fact, Outbox, Settled};
 use crate::landing::{Dirs, Names, Seen, LAND};
 use crate::logs::Logs;
 use crate::node_logs::{Lines, NodeLogs};
@@ -364,11 +364,31 @@ struct Fetching {
     all: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
 }
 
-/// An order's image being pulled, as the engine says it: the bytes downloaded of those its layers said, since `began`.
+/// An order's image being pulled, as the engine said it last, and the bytes the last reading told, and when: its rate
+/// is of the time between two readings.
 struct PullAt {
-    done: AtomicU64,
-    total: AtomicU64,
-    began: std::time::Instant,
+    now: Mutex<Pull>,
+    told: Mutex<(u64, std::time::Instant)>,
+}
+
+/// An order being set up once its image is there, until its job starts: the step it is at, and since when. Dropped
+/// however that ends.
+struct SettingUp {
+    order: String,
+    all: Arc<Mutex<HashMap<String, (&'static str, std::time::Instant)>>>,
+}
+
+impl SettingUp {
+    fn at(&self, step: &'static str) {
+        let now = std::time::Instant::now();
+        self.all.lock().unwrap().insert(self.order.clone(), (step, now));
+    }
+}
+
+impl Drop for SettingUp {
+    fn drop(&mut self) {
+        self.all.lock().unwrap().remove(&self.order);
+    }
 }
 
 /// While held, its order's pull is told with the node's readings; dropped when the pull ends, however it ends.
@@ -470,6 +490,7 @@ pub struct Node {
     room_misses: Mutex<(u32, std::time::Instant)>,
     fetching: Arc<Mutex<HashMap<String, Arc<InputsAt>>>>,
     pulling: Arc<Mutex<HashMap<String, Arc<PullAt>>>>,
+    starting: Arc<Mutex<HashMap<String, (&'static str, std::time::Instant)>>>,
     link: Mutex<crate::speed::Link>,
     upgrades: Option<Upgrades>,
     upgrading: Mutex<Upgrading>,
@@ -588,6 +609,7 @@ impl Node {
             room_misses: Mutex::new((0, std::time::Instant::now())),
             fetching: Arc::new(Mutex::new(HashMap::new())),
             pulling: Arc::new(Mutex::new(HashMap::new())),
+            starting: Arc::new(Mutex::new(HashMap::new())),
             link: Mutex::new(crate::speed::Link { link_mbps }),
             upgrades,
             upgrading: Mutex::new(Upgrading::default()),
@@ -1487,6 +1509,7 @@ impl Node {
         let job_port = self.tunnel.lock().unwrap().as_ref().is_some_and(Holding::is_up);
         let fetching = self.inputs_being_fetched();
         let pulling = self.images_being_pulled();
+        let starting = self.orders_being_set_up();
         let settings_told = {
             let following = self.following.lock().unwrap();
             settable::report(&self.settings, &following.refused, following.accepted.is_some())
@@ -1512,6 +1535,7 @@ impl Node {
                     failed_build: failed_build.as_deref(),
                     fetching: &fetching,
                     pulling: &pulling,
+                    starting: &starting,
                     settings: Some(&settings_told),
                 },
                 &self.link(),
@@ -2175,9 +2199,14 @@ impl Node {
         if let Ok(s) = stop.try_recv() {
             return self.stopped_unstarted(order, Some(s));
         }
+        let setting_up = SettingUp {
+            order: order.id.clone(),
+            all: self.starting.clone(),
+        };
         let mounts = match order.disk_bytes {
             None => vec![],
             Some(bytes) => {
+                setting_up.at("disk");
                 let prepared = tokio::select! {
                     prepared = self.prepare(order, bytes) => prepared,
                     s = &mut stop => return self.stopped_unstarted(order, s.ok()),
@@ -2195,6 +2224,7 @@ impl Node {
         let (network, env) = match order.behind_a_door() {
             false => (self.confinement.network.clone(), vec![]),
             true => {
+                setting_up.at("network");
                 let opened = tokio::select! {
                     opened = self.open_door(order) => opened,
                     s = &mut stop => return self.stopped_unstarted(order, s.ok()),
@@ -2226,6 +2256,7 @@ impl Node {
             name: Some(order.id.clone()),
         };
         let mut events = self.runtime.events();
+        setting_up.at("container");
         let container = match self.runtime.start(spec).await {
             Ok(started) => started.id,
             Err(e) => {
@@ -2269,6 +2300,7 @@ impl Node {
             &order.id,
             json!({ "image": order.image, "boxed": true, "host_memory_bytes": order.host_memory }),
         );
+        drop(setting_up);
         tracing::info!(order = %order.id, listed_sites = order.sites.is_some(), port = ?order.port, "the order's container started in the closed box");
         if order.land {
             if let Some(disk) = self.runtime.disk_at(&order.id) {
@@ -2323,23 +2355,45 @@ impl Node {
         told
     }
 
-    /// Each order's image being pulled: its bytes downloaded of those its layers said so far, and its rate since the pull
-    /// began, for the platform to tell its account live (Windlet.Ui#36).
+    /// Each order's image being pulled: its phase, its bytes downloaded of those its layers said so far, whether those are
+    /// all, its share done and, while it downloads, its rate since the last reading, for the platform to tell its
+    /// account live (Windlet.Ui#36, windlet-io/Windlet.Ui#38).
     fn images_being_pulled(&self) -> Vec<Value> {
         let all = self.pulling.lock().unwrap();
         let mut told: Vec<Value> = all
             .iter()
-            .filter(|(_, at)| at.total.load(Ordering::Relaxed) > 0)
-            .map(|(order, at)| {
-                let done = at.done.load(Ordering::Relaxed);
-                let seconds = at.began.elapsed().as_secs_f64().max(1.0);
+            .map(|(order, at)| (order, at, *at.now.lock().unwrap()))
+            .filter(|(_, _, now)| now.total_bytes > 0)
+            .map(|(order, at, now)| {
+                let unpacking = now.unpacking();
+                let mut told = at.told.lock().unwrap();
+                let seconds = told.1.elapsed().as_secs_f64().max(1.0);
+                let rate = (now.done_bytes.saturating_sub(told.0) as f64 / seconds) as u64;
+                *told = (now.done_bytes, std::time::Instant::now());
                 json!({
                     "Order": order,
-                    "Bytes": done,
-                    "TotalBytes": at.total.load(Ordering::Relaxed),
-                    "BytesPerSecond": (done as f64 / seconds) as u64,
+                    "Phase": if unpacking { "unpacking" } else { "downloading" },
+                    "Bytes": now.done_bytes,
+                    "TotalBytes": now.total_bytes,
+                    "TotalFinal": now.total_final,
+                    "ProgressPct": now.pct.map(|p| p.min(99)),
+                    "BytesPerSecond": (!unpacking).then_some(rate),
                 })
             })
+            .collect();
+        told.sort_by(|a, b| a["Order"].as_str().cmp(&b["Order"].as_str()));
+        told
+    }
+
+    /// Each order being set up once its image is there, its inputs fetched or none being fetched, with the step it is at
+    /// and how long that has taken, so the time up to its start is never silent (windlet-io/Windlet.Ui#38).
+    fn orders_being_set_up(&self) -> Vec<Value> {
+        let fetching = self.fetching.lock().unwrap();
+        let all = self.starting.lock().unwrap();
+        let mut told: Vec<Value> = all
+            .iter()
+            .filter(|(order, _)| !fetching.contains_key(*order))
+            .map(|(order, (step, since))| json!({ "Order": order, "Step": step, "Seconds": since.elapsed().as_secs() }))
             .collect();
         told.sort_by(|a, b| a["Order"].as_str().cmp(&b["Order"].as_str()));
         told
@@ -2488,6 +2542,10 @@ impl Node {
             }
         }
         drop(fetching);
+        // The fetch told itself: what is left of the disk's step is counted from here.
+        if let Some((_, since)) = self.starting.lock().unwrap().get_mut(&order.id) {
+            *since = std::time::Instant::now();
+        }
         self.tell(
             "InputsFetched",
             &order.id,
@@ -3320,14 +3378,6 @@ impl Node {
     }
 
     async fn ensure(self: &Arc<Self>, order: &Order) -> Result<ImageRef, &'static str> {
-        let told: Arc<dyn Fn(Option<u8>) + Send + Sync> = {
-            let (me, id, name, pace) = (self.clone(), order.id.clone(), order.image.clone(), Pace::default());
-            Arc::new(move |pct: Option<u8>| {
-                if pace.due(pct) {
-                    me.tell("ImagePulling", &id, json!({ "image": name, "progress_pct": pct }));
-                }
-            })
-        };
         let failed = |e: RuntimeError, what: &str| {
             let why = without_device(&e.to_string(), &order.device);
             tracing::warn!(order = %order.id, error = %why, "{what}");
@@ -3351,7 +3401,7 @@ impl Node {
         let downloads = self.downloads(order, image).await?;
         if !downloads {
             self.held_within_the_bound(order, image).await?;
-            told(Some(100));
+            self.tell("ImagePulling", &order.id, json!({ "image": order.image }));
             tracing::info!(order = %order.id, image = ?order.image, "the engine holds the image the order's registry names: nothing is pulled");
             return Ok(image.clone());
         }
@@ -3360,22 +3410,20 @@ impl Node {
         tracing::info!(order = %order.id, image = ?order.image, "pulling the order's image by its digest");
         let moved = Arc::new(std::sync::Mutex::new(tokio::time::Instant::now()));
         let at = Arc::new(PullAt {
-            done: AtomicU64::new(0),
-            total: AtomicU64::new(0),
-            began: std::time::Instant::now(),
+            now: Mutex::new(Pull::default()),
+            told: Mutex::new((0, std::time::Instant::now())),
         });
+        self.tell("ImagePulling", &order.id, json!({ "image": order.image }));
         self.pulling.lock().unwrap().insert(order.id.clone(), at.clone());
         let _pulling = Pulling {
             order: order.id.clone(),
             all: self.pulling.clone(),
         };
         let running: Progress = {
-            let (told, moved) = (told.clone(), moved.clone());
+            let moved = moved.clone();
             Arc::new(move |p: Pull| {
                 *moved.lock().unwrap() = tokio::time::Instant::now();
-                at.done.store(p.done_bytes, Ordering::Relaxed);
-                at.total.store(p.total_bytes, Ordering::Relaxed);
-                told(p.pct.map(|p| p.min(99)))
+                *at.now.lock().unwrap() = p;
             })
         };
         let limits = PullLimits {
@@ -3470,7 +3518,6 @@ impl Node {
             (0, 0)
         };
         self.landed.lock().unwrap().insert(image.0.clone(), room);
-        told(Some(100));
         tracing::info!(order = %order.id, image = ?order.image, "the order's image is pulled");
         Ok(image.clone())
     }

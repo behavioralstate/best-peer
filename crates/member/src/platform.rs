@@ -58,6 +58,7 @@ pub struct Running<'a> {
     pub failed_build: Option<&'a str>,
     pub fetching: &'a [Value],
     pub pulling: &'a [Value],
+    pub starting: &'a [Value],
     pub settings: Option<&'a Value>,
 }
 
@@ -700,6 +701,9 @@ impl Platform {
         }
         if !running.pulling.is_empty() {
             data["Pulling"] = json!(running.pulling);
+        }
+        if !running.starting.is_empty() {
+            data["Starting"] = json!(running.starting);
         }
         if let Some(mbps) = link.link_mbps {
             data["LinkMbps"] = json!(mbps);
