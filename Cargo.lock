@@ -2839,7 +2839,7 @@ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windlet-node"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-amdgpu"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "tempfile",
  "windlet-node-gpu",
@@ -2892,7 +2892,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-disk"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "linux-raw-sys",
  "rustix",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-docker"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "bollard",
@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-docker-guard"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-door"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -2962,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-engine"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "serde",
@@ -2975,7 +2975,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-engine-http"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2988,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-gpu"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-host"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "sysinfo",
  "windlet-node-gpu",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-member"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "axum 0.8.9",
@@ -3033,7 +3033,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-native"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "tokio",
@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-nvml"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "nvml-wrapper",
  "windlet-node-gpu",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "windlet-node-runtime"
-version = "0.0.47"
+version = "0.0.48"
 dependencies = [
  "async-trait",
  "serde",
