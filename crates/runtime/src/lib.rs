@@ -333,7 +333,7 @@ pub type Progress = Arc<dyn Fn(Pull) + Send + Sync>;
 
 /// One step of a pull: its share done in percent once any layer said its size, and its download so far: `done_bytes`
 /// of `total_bytes`, the layers' sizes as far as the engine has said them, both 0 where it says none. The total is
-/// `total_final` once no layer the engine listed has its size still to say; before, it grows.
+/// `total_final` once the engine has listed every layer and each has said its size; before, it grows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pull {
     pub pct: Option<u8>,
@@ -346,6 +346,12 @@ impl Pull {
     /// A step that says its share alone.
     pub fn share(pct: Option<u8>) -> Self {
         Self { pct, ..Self::default() }
+    }
+
+    /// Whether all it downloads is down and what is left is the engine making the image of it: never while more may be
+    /// listed.
+    pub fn unpacking(&self) -> bool {
+        self.total_final && self.done_bytes >= self.total_bytes
     }
 }
 
@@ -2150,6 +2156,19 @@ mod tests {
             most_bytes: Some(bytes),
             floor_bytes: None,
         }
+    }
+
+    #[test]
+    fn a_pull_unpacks_once_all_is_down_and_not_while_a_layer_is_still_to_say_its_size() {
+        let at = |done_bytes, total_final| Pull {
+            done_bytes,
+            total_bytes: 37,
+            total_final,
+            ..Pull::default()
+        };
+        assert!(at(37, true).unpacking());
+        assert!(!at(37, false).unpacking(), "the first layer is down, not the image");
+        assert!(!at(36, true).unpacking());
     }
 
     #[test]

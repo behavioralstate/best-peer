@@ -2365,7 +2365,7 @@ impl Node {
             .map(|(order, at)| (order, at, *at.now.lock().unwrap()))
             .filter(|(_, _, now)| now.total_bytes > 0)
             .map(|(order, at, now)| {
-                let unpacking = now.total_final && now.done_bytes >= now.total_bytes;
+                let unpacking = now.unpacking();
                 let mut told = at.told.lock().unwrap();
                 let seconds = told.1.elapsed().as_secs_f64().max(1.0);
                 let rate = (now.done_bytes.saturating_sub(told.0) as f64 / seconds) as u64;
@@ -2542,6 +2542,10 @@ impl Node {
             }
         }
         drop(fetching);
+        // The fetch told itself: what is left of the disk's step is counted from here.
+        if let Some((_, since)) = self.starting.lock().unwrap().get_mut(&order.id) {
+            *since = std::time::Instant::now();
+        }
         self.tell(
             "InputsFetched",
             &order.id,

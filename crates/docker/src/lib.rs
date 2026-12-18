@@ -41,7 +41,7 @@ use bollard::container::LogOutput;
 use bollard::models::{
     ContainerCreateBody, ContainerTopResponse, CreateImageInfo, DeviceMapping, DeviceRequest, EndpointSettings,
     EventMessageTypeEnum, HostConfig, HostConfigLogConfig, Mount, MountType, NetworkConnectRequest,
-    NetworkCreateRequest, NetworkInspect, PortBinding, ResourcesUlimits,
+    NetworkCreateRequest, NetworkInspect, PortBinding, ResourcesUlimits, SystemInfo,
 };
 use bollard::query_parameters::{
     CreateImageOptionsBuilder, EventsOptionsBuilder, ListContainersOptionsBuilder, LogsOptionsBuilder,
@@ -428,6 +428,7 @@ async fn watched<S, R, F>(
     limits: PullLimits,
     mut room: R,
     every: std::time::Duration,
+    mut layers: Layers,
 ) -> Result<Pulled, RuntimeError>
 where
     S: futures::Stream<Item = Result<CreateImageInfo, bollard::errors::Error>> + Unpin,
@@ -451,8 +452,7 @@ where
     let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut unread = false;
-    let mut layers = Layers::default();
-    let mut last: Option<(u8, u64)> = None;
+    let mut last: Option<Pull> = None;
     loop {
         tokio::select! {
             next = stream.next() => {
@@ -472,10 +472,10 @@ where
                         )));
                     }
                 }
-                let (pct, done) = (layers.share(), layers.downloaded());
-                if let Some(now) = pct.map(|pct| (pct, done)).filter(|now| last != Some(*now)) {
+                let now = layers.told();
+                if now.pct.is_some() && last != Some(now) {
                     last = Some(now);
-                    progress(Pull { pct, done_bytes: done, total_bytes: layers.downloads(), total_final: layers.sized() });
+                    progress(now);
                 }
             }
             _ = ticks.tick(), if start.is_some() => {
@@ -564,9 +564,25 @@ struct Layers {
     of: HashMap<String, (i64, i64, i64)>,
     /// The layers listed to be downloaded whose size the engine has not said yet.
     unsized_yet: HashSet<String>,
+    /// Whether the engine lists a layer only once it begins to download it, as one that keeps its images in containerd
+    /// may (Docker 29): then what is listed is every layer only once one it began is down and no other took its place.
+    one_by_one: bool,
+    /// The layers listed and not down yet, and the most there were at once.
+    under_way: HashSet<String>,
+    most_under_way: usize,
 }
 
 impl Layers {
+    /// Where the pull is, as far as the engine has said.
+    fn told(&self) -> Pull {
+        Pull {
+            pct: self.share(),
+            done_bytes: self.downloaded(),
+            total_bytes: self.downloads(),
+            total_final: self.sized(),
+        }
+    }
+
     /// One line of the engine's pull stream about `layer`: its status, and the bytes it reports where it says.
     fn report(&mut self, layer: &str, status: &str, current: Option<i64>, total: Option<i64>) {
         let entry = self.of.entry(layer.to_string()).or_insert((0, 0, 0));
@@ -579,9 +595,12 @@ impl Layers {
         match status {
             "Pulling fs layer" | "Waiting" if size == 0 => {
                 self.unsized_yet.insert(layer.to_string());
+                self.under_way.insert(layer.to_string());
+                self.most_under_way = self.most_under_way.max(self.under_way.len());
             }
             "Download complete" | "Already exists" | "Pull complete" => {
                 self.unsized_yet.remove(layer);
+                self.under_way.remove(layer);
             }
             _ if size > 0 => {
                 self.unsized_yet.remove(layer);
@@ -603,9 +622,9 @@ impl Layers {
         self.of.values().map(|(size, _, _)| (*size).max(0) as u64).sum()
     }
 
-    /// Whether [`Layers::downloads`] is every layer's: none listed has its size still to say.
+    /// Whether [`Layers::downloads`] is every layer's: none listed has its size still to say, and none is still to list.
     fn sized(&self) -> bool {
-        self.unsized_yet.is_empty()
+        self.unsized_yet.is_empty() && (!self.one_by_one || self.under_way.len() < self.most_under_way)
     }
 
     /// The bytes downloaded so far, of [`Layers::downloads`].
@@ -621,6 +640,15 @@ impl Layers {
             .fold((0i64, 0i64), |(d, w), (size, down, out)| (d + down + out, w + 2 * size));
         (done * 100).checked_div(whole).map(|p| p.clamp(0, 100) as u8)
     }
+}
+
+/// Whether the engine keeps its images in containerd, by what it says of its storage driver.
+fn keeps_images_in_containerd(info: &SystemInfo) -> bool {
+    info.driver_status
+        .iter()
+        .flatten()
+        .flatten()
+        .any(|said| said.starts_with("io.containerd.snapshotter"))
 }
 
 impl DockerRuntime {
@@ -1005,18 +1033,26 @@ impl Runtime for DockerRuntime {
         credential: Option<&RegistryToken>,
     ) -> Result<(), RuntimeError> {
         let credentials = credentials_for(image, credential)?;
+        let info = self.docker.info().await.ok();
+        let layers = Layers {
+            one_by_one: info.as_ref().is_some_and(keeps_images_in_containerd),
+            ..Layers::default()
+        };
         if limits == PullLimits::default() {
             return self
-                .pull_whole(image, &progress, limits, None, credentials)
+                .pull_whole(image, &progress, limits, None, credentials, layers)
                 .await
                 .map(|_| ());
         }
         let root = match self.engine_here {
-            true => self.docker.info().await.ok().and_then(|i| i.docker_root_dir),
+            true => info.and_then(|i| i.docker_root_dir),
             false => None,
         };
         let before = self.image_id_and_size(image).await?.map(|(id, _)| id);
-        let past = match self.pull_whole(image, &progress, limits, root, credentials).await? {
+        let past = match self
+            .pull_whole(image, &progress, limits, root, credentials, layers)
+            .await?
+        {
             Pulled::Past(e) => Some(e),
             Pulled::Within => match limits.most_bytes {
                 None => None,
@@ -1866,6 +1902,7 @@ impl DockerRuntime {
         limits: PullLimits,
         root: Option<String>,
         credentials: Option<DockerCredentials>,
+        layers: Layers,
     ) -> Result<Pulled, RuntimeError> {
         let (name, tag) = name_and_tag(image);
         let mut options = CreateImageOptionsBuilder::new().from_image(&name);
@@ -1882,7 +1919,16 @@ impl DockerRuntime {
                     bytes.store(true, Ordering::SeqCst);
                 }
             });
-        let pulled = watched(image, stream, progress, limits, || room_under(root.clone()), ROOM_EVERY).await;
+        let pulled = watched(
+            image,
+            stream,
+            progress,
+            limits,
+            || room_under(root.clone()),
+            ROOM_EVERY,
+            layers,
+        )
+        .await;
         under_way.ended(pulled.is_ok()).await;
         pulled
     }
@@ -2730,6 +2776,7 @@ mod tests {
                 limits(None, floor),
                 None,
                 None,
+                Layers::default(),
             )
             .await;
         (prunes(&asked), ended)
@@ -2754,6 +2801,7 @@ mod tests {
                 PullLimits::default(),
                 None,
                 None,
+                Layers::default(),
             )
             .await;
         assert!(ended.is_err());
@@ -3464,6 +3512,7 @@ mod tests {
             limits(Some(25 * GIB), None),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3492,6 +3541,7 @@ mod tests {
             limits(Some(50 * GIB), Some(90 * GIB)),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3514,6 +3564,7 @@ mod tests {
             limits(Some(25 * GIB), None),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3534,6 +3585,7 @@ mod tests {
             limits(None, Some(GIB)),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3553,6 +3605,7 @@ mod tests {
             limits(None, Some(GIB)),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3574,6 +3627,7 @@ mod tests {
             limits(Some(GIB), None),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap();
@@ -3588,6 +3642,7 @@ mod tests {
             limits(Some(GIB), None),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap_err();
@@ -3611,6 +3666,7 @@ mod tests {
             limits(Some(50 * GIB), Some(90 * GIB)),
             room,
             every,
+            Layers::default(),
         )
         .await
         .unwrap();
@@ -3631,6 +3687,7 @@ mod tests {
             limits(Some(25 * GIB), None),
             room,
             every,
+            Layers::default(),
         )
         .await
         .unwrap();
@@ -3646,6 +3703,7 @@ mod tests {
             limits(Some(25 * GIB), Some(90 * GIB)),
             room,
             every,
+            Layers::default(),
         )
         .await
         .unwrap();
@@ -3731,6 +3789,7 @@ mod tests {
             PullLimits::default(),
             room,
             Duration::from_secs(1),
+            Layers::default(),
         )
         .await
         .unwrap();
@@ -3770,6 +3829,74 @@ mod tests {
         assert_eq!((l.downloads(), l.sized()), (737, true), "the tag's line is no layer");
         l.report("b", "Waiting", None, None);
         assert!(l.sized(), "a size said stays said");
+    }
+
+    #[test]
+    fn an_engine_that_lists_a_layer_as_it_begins_it_has_told_them_all_once_a_place_is_left_empty() {
+        let mut l = Layers {
+            one_by_one: true,
+            ..Layers::default()
+        };
+        for layer in ["a", "b"] {
+            l.report(layer, "Pulling fs layer", None, None);
+            l.report(layer, "Downloading", Some(1), Some(100));
+        }
+        assert!(!l.sized(), "more may follow the two it downloads at once");
+        l.report("a", "Download complete", None, None);
+        l.report("c", "Pulling fs layer", None, None);
+        l.report("c", "Downloading", Some(1), Some(900));
+        assert_eq!((l.downloads(), l.sized()), (1100, false), "c took the place a left");
+        l.report("b", "Download complete", None, None);
+        assert!(l.sized(), "nothing took the place b left");
+    }
+
+    #[test]
+    fn an_engine_says_by_its_driver_that_it_keeps_images_in_containerd() {
+        let of = |status: &[&str]| SystemInfo {
+            driver_status: Some(vec![status.iter().map(|s| s.to_string()).collect()]),
+            ..Default::default()
+        };
+        assert!(keeps_images_in_containerd(&of(&[
+            "driver-type",
+            "io.containerd.snapshotter.v1"
+        ])));
+        assert!(!keeps_images_in_containerd(&of(&["Backing Filesystem", "extfs"])));
+        assert!(!keeps_images_in_containerd(&SystemInfo::default()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pull_tells_its_total_grown_and_then_final_though_no_byte_moved() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let sink = told.clone();
+        let progress: Progress = Arc::new(move |p: Pull| {
+            sink.lock().unwrap().push((p.done_bytes, p.total_bytes, p.total_final));
+        });
+        let listed = |layer: &str| line(layer, "Pulling fs layer", 0, 0);
+        watched(
+            &ImageRef("any/image:1".into()),
+            pulling(
+                vec![
+                    listed("a"),
+                    listed("b"),
+                    listed("tiny"),
+                    line("a", "Downloading", 0, 100),
+                    line("b", "Downloading", 0, 900),
+                    line("tiny", "Download complete", 0, 0),
+                ],
+                true,
+            ),
+            &progress,
+            PullLimits::default(),
+            readings(&[]).0,
+            Duration::from_secs(1),
+            Layers::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *told.lock().unwrap(),
+            [(0, 100, false), (0, 1000, false), (0, 1000, true)]
+        );
     }
 
     #[test]
