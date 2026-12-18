@@ -1348,6 +1348,22 @@ impl Runtime for DockerRuntime {
         .ok()?
     }
 
+    async fn disks_beside_images(&self) -> bool {
+        let Some(disks) = self.disks.clone().filter(|_| self.mounts && self.engine_here) else {
+            return false;
+        };
+        let Some(root) = self.docker.info().await.ok().and_then(|i| i.docker_root_dir) else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || {
+            one_file_system(&disks, std::path::Path::new(&root), || {
+                std::fs::read_to_string("/proc/self/mountinfo")
+            })
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     async fn let_go_of_pulls_given_up(&self) {
         self.pulls.left.store(true, Ordering::SeqCst);
         self.pulls.let_go(&self.docker).await;
@@ -2102,6 +2118,42 @@ fn engine_is_here(bind_ip: &str) -> bool {
 /// process, at the mount that holds it in the mount table `mounts` reads, the text of `/proc/self/mountinfo`; why not
 /// when `dir` is not there, as an engine's root in a virtual machine is not, or neither it, the table nor that mount
 /// can be read.
+/// Whether `disks` and the engine's `root` are on one file system, read as `room_at` reads the root: through the mount
+/// that holds it when the root is closed to this peer. False when either cannot be read.
+#[cfg(unix)]
+fn one_file_system(
+    disks: &std::path::Path,
+    root: &std::path::Path,
+    mounts: impl FnOnce() -> std::io::Result<String>,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(disks) = std::fs::metadata(disks) else {
+        return false;
+    };
+    let root = match std::fs::metadata(root) {
+        Ok(root) => root,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let Some(mount) = mounts()
+                .ok()
+                .and_then(|m| mount_holding(&real_as_far_as_reached(root), &m))
+            else {
+                return false;
+            };
+            match std::fs::metadata(mount) {
+                Ok(m) => m,
+                Err(_) => return false,
+            }
+        }
+        Err(_) => return false,
+    };
+    disks.dev() == root.dev()
+}
+
+#[cfg(not(unix))]
+fn one_file_system(_: &std::path::Path, _: &std::path::Path, _: impl FnOnce() -> std::io::Result<String>) -> bool {
+    false
+}
+
 fn room_at(dir: &std::path::Path, mounts: impl FnOnce() -> std::io::Result<String>) -> Result<u64, String> {
     match free_or_why(dir) {
         Ok(free) => Ok(free),

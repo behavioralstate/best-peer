@@ -563,6 +563,11 @@ pub trait Runtime: Send + Sync {
     async fn image_room(&self) -> Option<u64> {
         None
     }
+    /// Whether the disks it makes for jobs are on the file system where its engine keeps images, so an order's pull
+    /// takes room its disk would have had; false when it makes none, or cannot tell.
+    async fn disks_beside_images(&self) -> bool {
+        false
+    }
     /// Asks the engine to let go of what pulls given up left on its disk, so the room they hold comes back. A pull
     /// under way keeps its bytes: the runtime asks once it has ended. A runtime that leaves nothing has nothing to do.
     async fn let_go_of_pulls_given_up(&self) {}
@@ -738,6 +743,8 @@ pub struct Fake {
     broken_disk: Mutex<Option<String>>,
     /// Whether its room can be read now: not, as a file system that does not answer.
     room_unread: Mutex<bool>,
+    /// Whether its jobs' disks and its images share one file system.
+    beside_images: Mutex<bool>,
     /// Whether it makes no disk, as an engine whose peer cannot mount one.
     no_disks: Mutex<bool>,
     /// Whether what a job wrote under `out/` is kept from the peer until it is released, as an engine with its users
@@ -812,6 +819,7 @@ impl Fake {
             broken_disk: Mutex::new(None),
             processes: Mutex::new(Some(Vec::new())),
             room_unread: Mutex::new(false),
+            beside_images: Mutex::new(false),
             no_disks: Mutex::new(false),
             holds_outputs: Mutex::new(false),
             released: Mutex::new(Vec::new()),
@@ -899,6 +907,11 @@ impl Fake {
     /// From now on its room cannot be read, or can again.
     pub fn room_unread(&self, unread: bool) {
         *self.room_unread.lock().unwrap() = unread;
+    }
+
+    /// From now on its jobs' disks and its images share one file system, or do not.
+    pub fn disks_beside_images(&self, beside: bool) {
+        *self.beside_images.lock().unwrap() = beside;
     }
 
     /// From now on it makes no disk, as a peer that cannot mount one, or does again.
@@ -1408,6 +1421,10 @@ impl Runtime for Fake {
 
     async fn image_room(&self) -> Option<u64> {
         *self.image_room.lock().unwrap()
+    }
+
+    async fn disks_beside_images(&self) -> bool {
+        *self.beside_images.lock().unwrap()
     }
 
     async fn start(&self, spec: Spec) -> Result<Started, RuntimeError> {

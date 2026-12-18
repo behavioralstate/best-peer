@@ -556,6 +556,38 @@ async fn what_was_left_counts_as_room_only_while_no_order_runs_whose_image_could
 }
 
 #[tokio::test]
+async fn where_disks_and_images_share_a_file_system_what_was_left_is_the_images_room_and_never_counted_free_disk() {
+    let engine = Arc::new(plenty());
+    engine.set_disk_room(100 << 30);
+    engine.disks_beside_images(true);
+    let gate = engine.hold_pulls();
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    assert!(eventually(|| engine.pulled().len() == 1).await);
+    engine.set_disk_room(95 << 30);
+    gate.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    let running = engine.running().await.unwrap();
+    engine.exit(&running[0], 0, "").unwrap();
+    up.until_told("order-1", "JobFinished").await;
+    assert!(eventually(|| up.read("FreeDiskBytes") == Some(95u64 << 30)).await);
+    assert!(
+        !eventually_for(std::time::Duration::from_secs(3), || up.read("FreeDiskBytes")
+            == Some(100u64 << 30))
+        .await
+    );
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn an_image_that_cannot_be_removed_counts_as_no_room() {
     let inner = Arc::new(plenty());
     inner.set_disk_room(100 << 30);

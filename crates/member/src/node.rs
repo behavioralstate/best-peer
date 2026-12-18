@@ -61,6 +61,7 @@ pub const REGISTRY_LOCAL: &str =
     "its image's registry is on a loopback, private or link-local address, which the node never pulls from";
 pub const INPUTS_NOT_FETCHED: &str = "its inputs were not fetched";
 pub const INPUTS_NEED_DISK: &str = "its inputs need more disk than the node has free";
+pub const NO_DISK_ROOM: &str = "the node has no room for the order's disk";
 pub const NO_DISK: &str = "the node could not make the order's disk";
 pub const DISK_DIRS: [&str; 4] = ["in", "out", "work", "land"];
 pub const PROBE_DISK: &str = "windlet-node-member-probe";
@@ -1367,7 +1368,11 @@ impl Node {
             return Some(0);
         }
         let (runtime, data) = (self.runtime.clone(), self.settings.data.clone());
-        let held: u64 = self.held_disks.lock().unwrap().values().sum::<u64>() + self.left_room(|i| i.disk_bytes);
+        let beside = tokio::time::timeout(self.tuning.call_bound, self.runtime.disks_beside_images())
+            .await
+            .unwrap_or(true);
+        let left = if beside { 0 } else { self.left_room(|i| i.disk_bytes) };
+        let held: u64 = self.held_disks.lock().unwrap().values().sum::<u64>() + left;
         let read = tokio::time::timeout(
             self.tuning.call_bound,
             tokio::task::spawn_blocking(move || match runtime.disk_room() {
@@ -2361,7 +2366,7 @@ impl Node {
         while let Some(free) = self.disk_room_now().await.filter(|free| bytes > *free) {
             if !self.let_go_of_oldest(u64::MAX).await {
                 tracing::warn!(order = %order.id, free_bytes = free, disk_bytes = bytes, "the node has less free than the order's disk");
-                return Err(INPUTS_NEED_DISK.into());
+                return Err(NO_DISK_ROOM.into());
             }
         }
         let held = self.disk_lock(&order.id).lock_owned().await;
