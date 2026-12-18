@@ -477,6 +477,10 @@ and only registries the host owner trusts belong on the list.
    those. When the engine already holds that digest under that repository, nothing is pulled; otherwise the digest is
    pulled, which makes no tag. `ImagePulling` follows with `progress_pct` as the engine reports it (by steps of ten,
    at least every five seconds, 100 once the image is there: at once when nothing is pulled), then `ImagePulled`, and
+   while the pull goes each `report-readings` names the order in `Pulling` (`Order`, `Bytes` and `TotalBytes` of its
+   layers' download as the engine reports them, and `BytesPerSecond`, the bytes over the time since the pull began;
+   `Bytes` reaches `TotalBytes` once the download is done while the engine still unpacks), told on the account's stream
+   as `PullProgress`, never kept, and
    the container runs that digest; the facts name the image as the order did. What an order can learn from them, and
    from how long they take, is only whether the machine it was placed on, which it is not told of, already held a public image at the registry's current digest, an earlier order's included, and never whose. An order never makes, moves or removes a
    tag on the host: a tag the owner holds at an older image stays on it, and a tag the owner pulls while an order

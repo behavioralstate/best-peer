@@ -452,7 +452,7 @@ where
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut unread = false;
     let mut layers = Layers::default();
-    let mut last: Option<u8> = None;
+    let mut last: Option<(u8, u64)> = None;
     loop {
         tokio::select! {
             next = stream.next() => {
@@ -472,10 +472,10 @@ where
                         )));
                     }
                 }
-                let pct = layers.share();
-                if pct.is_some() && pct != last {
-                    last = pct;
-                    progress(Pull { pct, done_bytes: layers.downloaded(), total_bytes: layers.downloads() });
+                let (pct, done) = (layers.share(), layers.downloaded());
+                if let Some(now) = pct.map(|pct| (pct, done)).filter(|now| last != Some(*now)) {
+                    last = Some(now);
+                    progress(Pull { pct, done_bytes: done, total_bytes: layers.downloads() });
                 }
             }
             _ = ticks.tick(), if start.is_some() => {
@@ -2114,10 +2114,6 @@ fn engine_is_here(bind_ip: &str) -> bool {
     bind_ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// The room free on the file system holding `dir`: read at `dir`, or, when a directory above it is closed to this
-/// process, at the mount that holds it in the mount table `mounts` reads, the text of `/proc/self/mountinfo`; why not
-/// when `dir` is not there, as an engine's root in a virtual machine is not, or neither it, the table nor that mount
-/// can be read.
 /// Whether `disks` and the engine's `root` are on one file system, read as `room_at` reads the root: through the mount
 /// that holds it when the root is closed to this peer. False when either cannot be read.
 #[cfg(unix)]
@@ -2154,6 +2150,10 @@ fn one_file_system(_: &std::path::Path, _: &std::path::Path, _: impl FnOnce() ->
     false
 }
 
+/// The room free on the file system holding `dir`: read at `dir`, or, when a directory above it is closed to this
+/// process, at the mount that holds it in the mount table `mounts` reads, the text of `/proc/self/mountinfo`; why not
+/// when `dir` is not there, as an engine's root in a virtual machine is not, or neither it, the table nor that mount
+/// can be read.
 fn room_at(dir: &std::path::Path, mounts: impl FnOnce() -> std::io::Result<String>) -> Result<u64, String> {
     match free_or_why(dir) {
         Ok(free) => Ok(free),
@@ -3104,6 +3104,22 @@ mod tests {
         assert!(!engine_is_here("0.0.0.0"));
         assert!(!engine_is_here("10.0.0.5"));
         assert!(!engine_is_here("not an address"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn job_disks_and_an_engine_root_are_one_file_system_only_on_one_device_and_never_when_either_is_unread() {
+        let base = std::env::temp_dir().join(format!("windlet-node-beside-{}", std::process::id()));
+        let (disks, root) = (base.join("disks"), base.join("root"));
+        std::fs::create_dir_all(&disks).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let beside = one_file_system(&disks, &root, || Ok(String::new()));
+        let apart = one_file_system(&disks, std::path::Path::new("/proc"), || Ok(String::new()));
+        let missing = one_file_system(&disks, &base.join("gone"), || Ok(String::new()));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert!(beside);
+        assert!(!apart, "/proc is a file system of its own");
+        assert!(!missing);
     }
 
     #[cfg(unix)]
