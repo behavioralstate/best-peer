@@ -1114,6 +1114,7 @@ pub fn quick() -> windlet_node_member::Tuning {
         land_refused_after: Duration::from_millis(100),
         land_end_bound: Duration::from_secs(10),
         room_unknown_again: Duration::from_secs(60),
+        disk_slack: 0,
         settings_held: windlet_node_member::settable::HELD_READINGS,
         settings_restart_after: Duration::ZERO,
         relay_host: std::net::Ipv4Addr::LOCALHOST,
@@ -1306,6 +1307,13 @@ impl windlet_node_runtime::Runtime for Wrapped {
 
     async fn holds(&self, image: &windlet_node_runtime::ImageRef) -> Result<bool, windlet_node_runtime::RuntimeError> {
         self.inner.holds(image).await
+    }
+
+    async fn unpacked_bytes(
+        &self,
+        image: &windlet_node_runtime::ImageRef,
+    ) -> Result<Option<u64>, windlet_node_runtime::RuntimeError> {
+        self.inner.unpacked_bytes(image).await
     }
 
     async fn remove_image(

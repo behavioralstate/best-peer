@@ -1695,6 +1695,22 @@ fn told_land(up: &Up) -> Option<bool> {
 }
 
 #[tokio::test]
+async fn an_order_asking_all_the_free_disk_told_runs_though_the_host_wrote_a_little_since() {
+    let engine = Arc::new(engine());
+    engine.set_disk_room(5 << 30);
+    let tuning = windlet_node_member::Tuning {
+        disk_slack: windlet_node_member::Tuning::default().disk_slack,
+        ..quick()
+    };
+    let up = Up::tuned_over(engine.clone(), engine.clone(), data_dir(), &[], |_| {}, tuning).await;
+    assert!(eventually(|| told_free_disk(&up) == Some(4 << 30)).await);
+    engine.set_disk_room((5 << 30) - (64 << 20));
+    up.fake.tell(1, placed_with_disk("order-1", 4 << 30)).await;
+    up.until_told("order-1", "JobStarted").await;
+    up.stop().await;
+}
+
+#[tokio::test]
 async fn a_disk_helper_older_than_the_node_is_found_at_start_and_the_node_offers_no_room_for_a_disk() {
     let inner = Arc::new(engine());
     inner.set_disk_room(5 << 30);

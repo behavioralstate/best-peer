@@ -1175,13 +1175,15 @@ async fn a_pull_whose_room_cannot_be_read_at_its_start_is_job_failed_no_room() {
 }
 
 #[tokio::test]
-async fn an_image_the_owner_holds_that_unpacks_past_the_image_bound_still_runs() {
+async fn an_order_whose_image_the_host_holds_past_the_image_bound_is_given_back_and_the_image_stays() {
     let cuda = ImageRef("nvidia/cuda:12.8.0-base-ubuntu24.04".into());
     let held = windlet_node_runtime::Fake::new(vec![DEVICE.into()], vec![cuda.clone()]).with_open_registry();
     held.unpacks(cuda.clone(), 30 << 30);
     let up = Up::with(held).await;
     up.fake.tell(1, placed("order-1", NODE, DEVICE, &cuda.0, &[])).await;
-    up.until_told("order-1", "JobStarted").await;
+    let failed = up.until_told("order-1", "JobFailed").await;
+    assert_eq!(failed["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
+    assert!(up.engine.pulled().is_empty());
     assert!(up.engine.removed().is_empty());
     assert!(up.engine.holds(&cuda).await.unwrap());
     up.stop().await;

@@ -1315,6 +1315,10 @@ impl Runtime for DockerRuntime {
         }
     }
 
+    async fn unpacked_bytes(&self, image: &ImageRef) -> Result<Option<u64>, RuntimeError> {
+        Ok(self.image_id_and_size(image).await?.map(|(_, size)| size))
+    }
+
     async fn remove_image(&self, image: &ImageRef) -> Result<(), RuntimeError> {
         match self
             .docker

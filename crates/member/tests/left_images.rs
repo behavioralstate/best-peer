@@ -221,6 +221,46 @@ async fn an_image_the_host_held_before_is_never_left_nor_removed() {
 }
 
 #[tokio::test]
+async fn an_image_left_by_an_earlier_order_and_past_a_bound_lowered_since_is_given_back_as_a_pulled_one_is() {
+    let engine = Arc::new(plenty());
+    engine.unpacks(ImageRef(TRAIN.into()), 7 << 30);
+    let data = data_dir();
+    for (at, bound, told) in [
+        (1, "25G", "JobStarted"),
+        (2, "5G", "JobFailed"),
+        (3, "7G", "JobStarted"),
+    ] {
+        let up = Up::start(
+            engine.clone(),
+            card(),
+            &[
+                ("WINDLET_NODE_MEMBER_IMAGES_KEPT_FOR", "7d"),
+                ("WINDLET_NODE_MEMBER_IMAGE_BOUND", bound),
+                ("WINDLET_NODE_MEMBER_DATA", &data),
+            ],
+        )
+        .await;
+        let order = format!("order-{at}");
+        up.fake.tell(at, placed(&order, NODE, DEVICE, TRAIN, &[])).await;
+        let end = up.until_told(&order, told).await;
+        if told == "JobFailed" {
+            assert_eq!(end["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
+            assert!(!up.of(&order).iter().any(|f| f["type"] == "ImagePulled"));
+        } else {
+            let running = engine.running().await.unwrap();
+            engine.exit(&running[0], 0, "").unwrap();
+            up.until_told(&order, "JobFinished").await;
+        }
+        assert!(
+            eventually(|| up.left().len() == 1).await,
+            "the image waits for a next order"
+        );
+        up.stop().await;
+    }
+    assert_eq!(engine.pulled().len(), 1, "the later orders found it on the engine");
+}
+
+#[tokio::test]
 async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_and_not_after() {
     let engine = Arc::new(plenty());
     engine.sized(ImageRef(TRAIN.into()), 8000);
