@@ -123,6 +123,7 @@ pub struct Tuning {
     pub land_refused_after: Duration,
     pub land_end_bound: Duration,
     pub room_unknown_again: Duration,
+    pub disk_slack: u64,
     pub settings_held: u32,
     pub settings_restart_after: Duration,
     pub relay_host: std::net::Ipv4Addr,
@@ -150,6 +151,7 @@ impl Default for Tuning {
             land_refused_after: Duration::from_secs(60),
             land_end_bound: Duration::from_secs(30 * 60),
             room_unknown_again: Duration::from_secs(10 * 60),
+            disk_slack: 1 << 30,
             settings_held: settable::HELD_READINGS,
             settings_restart_after: Duration::ZERO,
             relay_host: crate::proxy::RELAY_HOST,
@@ -1373,10 +1375,11 @@ impl Node {
             .unwrap_or(true);
         let left = if beside { 0 } else { self.left_room(|i| i.disk_bytes) };
         let held: u64 = self.held_disks.lock().unwrap().values().sum::<u64>() + left;
+        let slack = self.tuning.disk_slack;
         let read = tokio::time::timeout(
             self.tuning.call_bound,
             tokio::task::spawn_blocking(move || match runtime.disk_room() {
-                Some((room, _)) => Some(room.saturating_add(held)),
+                Some((room, _)) => Some(room.saturating_sub(slack).saturating_add(held)),
                 None => crate::disk::free_under(&data),
             }),
         )
@@ -3347,6 +3350,7 @@ impl Node {
         let image = &image;
         let downloads = self.downloads(order, image).await?;
         if !downloads {
+            self.held_within_the_bound(order, image).await?;
             told(Some(100));
             tracing::info!(order = %order.id, image = ?order.image, "the engine holds the image the order's registry names: nothing is pulled");
             return Ok(image.clone());
@@ -3469,6 +3473,44 @@ impl Node {
         told(Some(100));
         tracing::info!(order = %order.id, image = ?order.image, "the order's image is pulled");
         Ok(image.clone())
+    }
+
+    async fn held_within_the_bound(&self, order: &Order, image: &ImageRef) -> Result<(), &'static str> {
+        let limits = PullLimits {
+            most_bytes: Some(self.settings.image_bound_bytes).filter(|b| *b > 0),
+            floor_bytes: None,
+        };
+        if limits.most_bytes.is_none() {
+            return Ok(());
+        }
+        let unpacked = match tokio::time::timeout(self.tuning.call_bound, self.runtime.unpacked_bytes(image)).await {
+            Ok(Ok(unpacked)) => unpacked,
+            Ok(Err(e)) => {
+                let why = without_device(&e.to_string(), &order.device);
+                tracing::warn!(order = %order.id, error = %why, "the engine could not say the size of the order's image it holds");
+                return Err(ENGINE_FAILED);
+            }
+            Err(_) => {
+                tracing::warn!(
+                    order = %order.id,
+                    bound_s = self.tuning.call_bound.as_secs(),
+                    "the engine did not say in time the size of the order's image it holds"
+                );
+                return Err(ENGINE_FAILED);
+            }
+        };
+        match unpacked {
+            Some(bytes) if limits.hold_unpacked(image, bytes).is_err() => {
+                tracing::warn!(
+                    order = %order.id,
+                    unpacked_bytes = bytes,
+                    bound_bytes = self.settings.image_bound_bytes,
+                    "the order's image, which the engine holds, unpacks to more than WINDLET_NODE_MEMBER_IMAGE_BOUND: the order is not run"
+                );
+                Err(IMAGE_LARGE)
+            }
+            _ => Ok(()),
+        }
     }
 
     async fn credential(&self, order: &Order, within: Duration) -> Option<RegistryToken> {

@@ -551,6 +551,11 @@ pub trait Runtime: Send + Sync {
     async fn holds(&self, _image: &ImageRef) -> Result<bool, RuntimeError> {
         Ok(false)
     }
+    /// The unpacked size of an image the engine holds, every layer counted, as [`PullLimits::hold_unpacked`] holds it to
+    /// a bound; none when the engine does not hold it, or the runtime cannot tell.
+    async fn unpacked_bytes(&self, _image: &ImageRef) -> Result<Option<u64>, RuntimeError> {
+        Ok(None)
+    }
     /// Removes the image from the engine by the reference it was pulled as, so it takes no more room: one the engine
     /// no longer holds is no error, and one a container still uses is refused. A reference pinned by digest removes
     /// that reference alone: an image a tag still names stays, with its tag. A runtime that keeps no images has none to
@@ -1400,6 +1405,17 @@ impl Runtime for Fake {
 
     async fn holds(&self, image: &ImageRef) -> Result<bool, RuntimeError> {
         Ok(self.held(image))
+    }
+
+    async fn unpacked_bytes(&self, image: &ImageRef) -> Result<Option<u64>, RuntimeError> {
+        let source = self.source_of(image);
+        Ok(self
+            .unpacked
+            .lock()
+            .unwrap()
+            .get(&source)
+            .copied()
+            .filter(|_| self.held(image)))
     }
 
     async fn remove_image(&self, image: &ImageRef) -> Result<(), RuntimeError> {
