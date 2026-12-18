@@ -245,12 +245,16 @@ async fn an_image_left_by_an_earlier_order_and_past_a_bound_lowered_since_is_giv
         let end = up.until_told(&order, told).await;
         if told == "JobFailed" {
             assert_eq!(end["data"]["reason"], windlet_node_member::node::IMAGE_LARGE);
-            assert!(!up.types_of(&order).contains(&"ImagePulled".to_string()));
+            assert!(!up.of(&order).iter().any(|f| f["type"] == "ImagePulled"));
         } else {
             let running = engine.running().await.unwrap();
             engine.exit(&running[0], 0, "").unwrap();
             up.until_told(&order, "JobFinished").await;
         }
+        assert!(
+            eventually(|| up.left().len() == 1).await,
+            "the image waits for a next order"
+        );
         up.stop().await;
     }
     assert_eq!(engine.pulled().len(), 1, "the later orders found it on the engine");
