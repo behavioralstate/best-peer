@@ -388,9 +388,9 @@ the node's jobs share (`HostMemoryBytes`, its `WINDLET_NODE_MEMBER_JOB_MEMORY`):
 the floors of the orders it runs, still holds the order's floor; and its link, which only the platform's administrators read and which gates nothing:
 the nominal speed of the interface its default route leaves by (`LinkMbps`, from Linux's
 `/sys/class/net/<interface>/speed`, left out where the system does not say). Its free disk goes with every reading
-(`FreeDiskBytes`: 0 on a node that makes no disk, so the platform places no order with a disk on it; where the disk helper answers, the room it keeps for disks, read in the helper's directory and not under `WINDLET_NODE_MEMBER_DATA`, less 1 GiB, so an order asking all of it still fits once the host's logs have written a little more,
+(`FreeDiskBytes`: 0 on a node that makes no disk, so the platform places no order with a disk on it; where the disk helper answers, the room it keeps for disks, read in the helper's directory and not under `WINDLET_NODE_MEMBER_DATA`,
 plus the bytes of the disks the node holds for its orders (made and not yet removed) for as long as the platform still counts them (until the order's `JobFailed` is taken, or its `OutputsStored` or `OutputFailed` is heard on the stream, whether or not the helper has removed the disk yet), since the platform takes the disks of the orders the node
-keeps off it itself; else what the file system says is free to a user under `WINDLET_NODE_MEMBER_DATA`; read each time, never computed, in a call of its
+keeps off it itself; else what the file system says is free to a user under `WINDLET_NODE_MEMBER_DATA`; either way the room read less 1 GiB, so an order asking all of it still fits once the host's logs have written a little more; read each time, never computed, in a call of its
 own bounded as the others are, so a file system that answers late costs the reading its `FreeDiskBytes` and never the reading), so placement
 can hold an order's disk against it; the helper's bounds (its largest disk and most disks) are not told, and the node refuses an order past them itself. The room left for images goes with every reading too (`ImageRoomBytes`: the free space on the disk the engine pulls to, less `WINDLET_NODE_MEMBER_DISK_FLOOR`, which may be another disk than `FreeDiskBytes`', left out when the engine does not say; after three such readings in a row the node asks again only ten minutes later, since the engine's answer may warn: told, and placement is not held to it, since a node pulls nothing for an image its engine holds), and a pull given up for its bound or the floor logs how much less that disk has free than before it, which other pulls and jobs may share. Its image
 bound goes with every reading too (`ImageBoundBytes`, its `WINDLET_NODE_MEMBER_IMAGE_BOUND`, left out when it is `0`, no bound, or past `1024T`, which the platform reads as none), so the platform
@@ -474,7 +474,8 @@ and only registries the host owner trusts belong on the list.
    (`name@sha256:...`). So whether an image may run is the registry's answer and never the host's: an image only the
    host holds (a local build) or one the registry will not serve the node (a private one it has no credential for) is refused with `JobFailed`
    and the reason of a name that does not exist, with no pull and the same facts, so an order learns nothing of
-   those. When the engine already holds that digest under that repository, nothing is pulled; otherwise the digest is
+   those. When the engine already holds that digest under that repository, nothing is pulled, and an order whose image unpacks
+   to more than `WINDLET_NODE_MEMBER_IMAGE_BOUND` is told `JobFailed` as a pulled one is, the image left as it was; otherwise the digest is
    pulled, which makes no tag. `ImagePulling` follows with `progress_pct` as the engine reports it (by steps of ten,
    at least every five seconds, 100 once the image is there: at once when nothing is pulled), then `ImagePulled`, and
    while the pull goes each `report-readings` names the order in `Pulling` (`Order`, `Bytes` and `TotalBytes` of its
