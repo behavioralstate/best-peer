@@ -438,7 +438,7 @@ impl Storage {
         let open_client = made(builder())?;
         let client = match private {
             true => open_client.clone(),
-            false => made(builder().dns_resolver(std::sync::Arc::new(PublicOnly)))?,
+            false => made(builder().no_proxy().dns_resolver(std::sync::Arc::new(PublicOnly)))?,
         };
         Ok(Self {
             client,

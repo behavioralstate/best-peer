@@ -60,7 +60,9 @@ impl Holding {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("windlet-node-member/", env!("CARGO_PKG_VERSION")));
         if public_only {
-            client = client.dns_resolver(std::sync::Arc::new(crate::storage::PublicOnly));
+            client = client
+                .no_proxy()
+                .dns_resolver(std::sync::Arc::new(crate::storage::PublicOnly));
         }
         let client = client
             .build()

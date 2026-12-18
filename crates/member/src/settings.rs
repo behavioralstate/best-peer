@@ -62,24 +62,15 @@ impl Cleartext {
     }
 
     pub fn allows(self, url: &str) -> bool {
-        match url.split_once("://") {
-            Some((scheme, _)) if scheme.eq_ignore_ascii_case("https") => true,
-            Some((scheme, _)) if scheme.eq_ignore_ascii_case("http") => {
-                self == Cleartext::Vpn || is_loopback(url_host(url))
-            }
+        let Ok(parsed) = reqwest::Url::parse(url) else {
+            return false;
+        };
+        match parsed.scheme() {
+            "https" => true,
+            "http" => self == Cleartext::Vpn || parsed.host_str().is_some_and(is_loopback),
             _ => false,
         }
     }
-}
-
-pub fn url_host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    if host_port.starts_with('[') {
-        return host_port.split_inclusive(']').next().unwrap_or(host_port);
-    }
-    host_port.rsplit_once(':').map_or(host_port, |(h, _)| h)
 }
 
 pub fn is_loopback(host: &str) -> bool {
@@ -1026,6 +1017,28 @@ mod tests {
         assert!(Settings::read(env(&odd))
             .unwrap_err()
             .starts_with("WINDLET_NODE_MEMBER_DOOR"));
+    }
+
+    #[test]
+    fn cleartext_is_judged_on_the_host_the_http_client_connects_to() {
+        for url in [
+            "http://gw.example\\@127.0.0.1/tunnel",
+            "http://gw.example\\@localhost:8080/",
+            "http://gw.example\\@[::1]/",
+            "http://",
+        ] {
+            assert!(!Cleartext::Loopback.allows(url), "{url}");
+        }
+        for url in [
+            "http://127.0.0.1\\@gw.example/",
+            "http://someone@localhost:5181/",
+            "HTTP://LOCALHOST:5181",
+            "http://[::1]:5180",
+            "http://[::ffff:127.0.0.1]:5180",
+        ] {
+            assert!(Cleartext::Loopback.allows(url), "{url}");
+        }
+        assert!(Cleartext::Vpn.allows("http://gw.example\\@127.0.0.1/tunnel"));
     }
 
     #[test]
