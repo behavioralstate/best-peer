@@ -5,7 +5,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use support::*;
 use tokio::sync::oneshot;
 use windlet_node_member::{Ended, Node};
@@ -276,16 +276,19 @@ async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_a
     .await;
 
     up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
-    let pulling = || {
+    let pulling = || -> Vec<Vec<Value>> {
         up.fake
             .received("ReportReadings")
             .iter()
-            .rev()
-            .find_map(|r| r.data()["Pulling"].as_array().cloned())
+            .filter_map(|r| r.data()["Pulling"].as_array().cloned())
+            .collect()
     };
-    assert!(eventually(|| pulling().is_some()).await);
-    let told = pulling().unwrap();
+    assert!(eventually(|| pulling().len() > 1).await);
+    let told = pulling()[0].clone();
     assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["Phase"], "downloading");
+    assert_eq!(told[0]["TotalFinal"], true);
+    assert_eq!(told[0]["ProgressPct"], 50);
     assert_eq!(told[0]["Order"], "order-1");
     assert_eq!(told[0]["TotalBytes"], 8000);
     assert_eq!(told[0]["Bytes"], 4000, "half way, as the engine said it");
@@ -294,6 +297,11 @@ async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_a
         "{told:?}"
     );
     assert!(!told[0].to_string().contains("train"), "the order, never its image");
+    assert_eq!(
+        pulling()[1][0]["BytesPerSecond"],
+        0,
+        "its rate now, since the last reading: nothing came meanwhile"
+    );
 
     midway.add_permits(10);
     up.until_told("order-1", "JobStarted").await;
@@ -301,6 +309,83 @@ async fn an_image_being_pulled_is_told_with_the_readings_by_its_bytes_and_rate_a
     assert!(eventually(|| up.fake.received("ReportReadings").len() > reported + 1).await);
     let last = up.fake.received("ReportReadings").last().unwrap().data().clone();
     assert!(last.get("Pulling").is_none(), "{last}");
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_image_downloaded_whole_is_told_unpacking_with_no_rate_until_it_is_made() {
+    let engine = Arc::new(plenty().reporting(&[100]));
+    engine.sized(ImageRef(TRAIN.into()), 8000);
+    let midway = engine.hold_pulls_midway();
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
+
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    let pulling = || {
+        up.fake
+            .received("ReportReadings")
+            .iter()
+            .find_map(|r| r.data()["Pulling"].as_array().cloned())
+    };
+    assert!(eventually(|| pulling().is_some()).await);
+    let told = pulling().unwrap()[0].clone();
+    assert_eq!(told["Phase"], "unpacking");
+    assert_eq!(told["Bytes"], told["TotalBytes"]);
+    assert!(
+        told.get("BytesPerSecond").is_some_and(Value::is_null),
+        "nothing downloads: {told}"
+    );
+    assert_eq!(told["ProgressPct"], 99, "done only once the image is there");
+
+    midway.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    up.stop().await;
+}
+
+#[tokio::test]
+async fn an_order_being_set_up_is_told_with_the_readings_by_its_step_until_its_job_starts() {
+    let engine = Arc::new(plenty());
+    let starts = engine.hold_starts();
+    let up = Up::start(
+        engine.clone(),
+        card(),
+        &[
+            ("WINDLET_NODE_MEMBER_READINGS_SECONDS", "1"),
+            ("WINDLET_NODE_MEMBER_DATA", &data_dir()),
+        ],
+    )
+    .await;
+
+    up.fake.tell(1, placed("order-1", NODE, DEVICE, TRAIN, &[])).await;
+    up.until_told("order-1", "ImagePulled").await;
+    let starting = || {
+        up.fake
+            .received("ReportReadings")
+            .iter()
+            .rev()
+            .find_map(|r| r.data()["Starting"].as_array().cloned())
+    };
+    assert!(eventually(|| starting().is_some_and(|s| s[0]["Seconds"].as_u64() > Some(0))).await);
+    let told = starting().unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(
+        (&told[0]["Order"], &told[0]["Step"]),
+        (&json!("order-1"), &json!("container"))
+    );
+
+    starts.add_permits(10);
+    up.until_told("order-1", "JobStarted").await;
+    let reported = up.fake.received("ReportReadings").len();
+    assert!(eventually(|| up.fake.received("ReportReadings").len() > reported + 1).await);
+    let last = up.fake.received("ReportReadings").last().unwrap().data().clone();
+    assert!(last.get("Starting").is_none(), "{last}");
     up.stop().await;
 }
 

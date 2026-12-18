@@ -332,12 +332,14 @@ impl PullLimits {
 pub type Progress = Arc<dyn Fn(Pull) + Send + Sync>;
 
 /// One step of a pull: its share done in percent once any layer said its size, and its download so far: `done_bytes`
-/// of `total_bytes`, the layers' sizes as far as the engine has said them, both 0 where it says none.
+/// of `total_bytes`, the layers' sizes as far as the engine has said them, both 0 where it says none. The total is
+/// `total_final` once no layer the engine listed has its size still to say; before, it grows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pull {
     pub pct: Option<u8>,
     pub done_bytes: u64,
     pub total_bytes: u64,
+    pub total_final: bool,
 }
 
 impl Pull {
@@ -729,6 +731,7 @@ pub struct Fake {
     tx: broadcast::Sender<Event>,
     /// When set, a pull waits for a permit: a test holds a workload between its pull and its start.
     gate: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
+    start_gate: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
     midway: Mutex<Option<std::sync::Arc<tokio::sync::Semaphore>>>,
     /// What the engine says when it refuses to start a container, when a test says it does.
     refusal: Mutex<Option<String>>,
@@ -814,6 +817,7 @@ impl Fake {
             next: Mutex::new(0),
             tx,
             gate: Mutex::new(None),
+            start_gate: Mutex::new(None),
             midway: Mutex::new(None),
             refusal: Mutex::new(None),
             stop_refusal: Mutex::new(None),
@@ -975,6 +979,13 @@ impl Fake {
     pub fn with_isolation(mut self, isolation: Isolation) -> Self {
         self.isolation = isolation;
         self
+    }
+
+    /// Holds every container's start from now on until the gate answered gives it a permit: one being set up.
+    pub fn hold_starts(&self) -> std::sync::Arc<tokio::sync::Semaphore> {
+        let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        *self.start_gate.lock().unwrap() = Some(gate.clone());
+        gate
     }
 
     /// Holds every pull from now on after its first step, until the gate answered gives it a permit: a pull under way.
@@ -1315,6 +1326,7 @@ impl Runtime for Fake {
                 pct: step,
                 done_bytes: total * u64::from(step.unwrap_or(0).min(100)) / 100,
                 total_bytes: total,
+                total_final: true,
             });
             let midway = self.midway.lock().unwrap().clone();
             if let Some(midway) = midway.filter(|_| i == 0) {
@@ -1444,6 +1456,12 @@ impl Runtime for Fake {
     }
 
     async fn start(&self, spec: Spec) -> Result<Started, RuntimeError> {
+        let gate = self.start_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            if let Ok(permit) = gate.acquire().await {
+                permit.forget();
+            }
+        }
         if let Some(why) = self.refusal.lock().unwrap().clone() {
             return Err(RuntimeError::Engine(why));
         }

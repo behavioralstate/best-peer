@@ -30,7 +30,7 @@
 //! ([`DockerRuntime::with_disk_helper`], behavioralstate/spec#169), and mounted by the peer itself otherwise; what goes
 //! to the helper is unit-tested over a socket that stands in for it, and a disk's layout on a directory.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -475,7 +475,7 @@ where
                 let (pct, done) = (layers.share(), layers.downloaded());
                 if let Some(now) = pct.map(|pct| (pct, done)).filter(|now| last != Some(*now)) {
                     last = Some(now);
-                    progress(Pull { pct, done_bytes: done, total_bytes: layers.downloads() });
+                    progress(Pull { pct, done_bytes: done, total_bytes: layers.downloads(), total_final: layers.sized() });
                 }
             }
             _ = ticks.tick(), if start.is_some() => {
@@ -562,6 +562,8 @@ enum Pulled {
 struct Layers {
     /// Each layer's size, and the bytes it has downloaded and extracted.
     of: HashMap<String, (i64, i64, i64)>,
+    /// The layers listed to be downloaded whose size the engine has not said yet.
+    unsized_yet: HashSet<String>,
 }
 
 impl Layers {
@@ -573,6 +575,19 @@ impl Layers {
         }
         let size = entry.0;
         let at = current.unwrap_or(0).clamp(0, size);
+        // Only a line that lists a layer to download does: the engine's first line has the image's tag for its id.
+        match status {
+            "Pulling fs layer" | "Waiting" if size == 0 => {
+                self.unsized_yet.insert(layer.to_string());
+            }
+            "Download complete" | "Already exists" | "Pull complete" => {
+                self.unsized_yet.remove(layer);
+            }
+            _ if size > 0 => {
+                self.unsized_yet.remove(layer);
+            }
+            _ => {}
+        }
         match status {
             "Downloading" => entry.1 = entry.1.max(at),
             "Verifying Checksum" | "Download complete" => entry.1 = size,
@@ -586,6 +601,11 @@ impl Layers {
     /// engine already holds says none and counts nothing.
     fn downloads(&self) -> u64 {
         self.of.values().map(|(size, _, _)| (*size).max(0) as u64).sum()
+    }
+
+    /// Whether [`Layers::downloads`] is every layer's: none listed has its size still to say.
+    fn sized(&self) -> bool {
+        self.unsized_yet.is_empty()
     }
 
     /// The bytes downloaded so far, of [`Layers::downloads`].
@@ -3727,6 +3747,29 @@ mod tests {
         l.report("b", "Downloading", Some(0), Some(700));
         l.report("a", "Extracting", Some(300), Some(300));
         assert_eq!(l.downloads(), 1000, "extraction counts nothing more");
+    }
+
+    #[test]
+    fn what_a_pull_downloads_is_final_once_every_layer_listed_has_said_its_size_or_is_done() {
+        let mut l = Layers::default();
+        l.report("latest", "Pulling from library/train", None, None);
+        for layer in ["a", "b", "tiny", "held"] {
+            l.report(layer, "Pulling fs layer", None, None);
+        }
+        l.report("held", "Already exists", None, None);
+        l.report("b", "Waiting", None, None);
+        l.report("a", "Downloading", Some(37), Some(37));
+        assert_eq!(
+            (l.downloads(), l.sized()),
+            (37, false),
+            "the first layer's size is not the image's"
+        );
+        l.report("tiny", "Download complete", None, None);
+        assert!(!l.sized(), "b still waits");
+        l.report("b", "Downloading", Some(1), Some(700));
+        assert_eq!((l.downloads(), l.sized()), (737, true), "the tag's line is no layer");
+        l.report("b", "Waiting", None, None);
+        assert!(l.sized(), "a size said stays said");
     }
 
     #[test]
